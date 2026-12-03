@@ -74,7 +74,7 @@ def clean(o: dict, market: str) -> dict:
     }
 
 all_rows = []
-for market in ("ondemand", "bid"):
+markets = ("ondemand", "bid") if os.environ.get("INCLUDE_SPOT", "true").lower() == "true" else ("ondemand",)\nfor market in markets:
     rows = [clean(o, market) for o in scan(market)]
     all_rows.extend(rows)
     print(f"{market}: {len(rows)} rentable offers returned", flush=True)
@@ -93,7 +93,7 @@ json_path.write_text(json.dumps({
     "read_only": True,
     "note": "Marketplace search results only. No GPU was rented.",
     "offer_count": len(rows),
-    "markets": ["ondemand", "bid"],
+    "markets": list(markets),
     "offers": rows,
 }, indent=2), encoding="utf-8")
 
