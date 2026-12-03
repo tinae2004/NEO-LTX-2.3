@@ -40,13 +40,7 @@ jobs:
           VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
           INCLUDE_SPOT: ${{ inputs.include_spot }}
         run: |
-          if [ "$INCLUDE_SPOT" = "true" ]; then
-            python scripts/search_vast_gpus.py
-          else
-            # The scanner supports both markets by default. This input is retained
-            # for a later filtered scan; current full scan always reports both markets.
-            python scripts/search_vast_gpus.py
-          fi
+          python scripts/search_vast_gpus.py
 
       - name: Upload full offer list
         if: always()
