@@ -1,0 +1,58 @@
+name: Vast.ai GPU Marketplace Scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      include_spot:
+        description: "Also scan interruptible/spot offers (bid market)"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vast-gpu-marketplace-scan
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Search all available GPU offers
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out NEO repository
+        uses: actions/checkout@v4
+        with:
+          ref: neo-video-gen
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install scanner dependency
+        run: python -m pip install --disable-pip-version-check requests
+
+      - name: Search Vast.ai marketplace (read-only)
+        env:
+          VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
+          INCLUDE_SPOT: ${{ inputs.include_spot }}
+        run: |
+          if [ "$INCLUDE_SPOT" = "true" ]; then
+            python scripts/search_vast_gpus.py
+          else
+            # The scanner supports both markets by default. This input is retained
+            # for a later filtered scan; current full scan always reports both markets.
+            python scripts/search_vast_gpus.py
+          fi
+
+      - name: Upload full offer list
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vast-gpu-marketplace-results
+          path: vast-gpu-results/
+          if-no-files-found: warn
+          retention-days: 14
