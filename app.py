@@ -10,6 +10,7 @@ from neo_video_gen import __version__
 from neo_video_gen.config import PROJECT_ROOT
 from neo_video_gen.comfy_client import generate_video
 from neo_video_gen.dataset.validate import validate_manifest
+from neo_video_gen.shona.tts import generate_shona_audio
 
 README = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
 ROADMAP = (PROJECT_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
@@ -51,6 +52,16 @@ def run_ltx(endpoint, workflow_file, prompt, prompt_node, start_image, image_nod
     except Exception as error:
         raise gr.Error(f"LTX generation failed: {error}") from error
     return output, f"LTX-2.3 generation complete: {output}"
+
+
+def run_shona_tts(reference_audio, reference_text, target_text):
+    if reference_audio is None:
+        raise gr.Error("Upload a clean 5–10 second Shona reference recording.")
+    try:
+        output = generate_shona_audio(str(reference_audio), reference_text, target_text)
+    except Exception as error:
+        raise gr.Error(f"Shona narration failed: {error}") from error
+    return output, "Experimental Shona narration generated. Review pronunciation before use."
 
 
 def run_hunyuan(
@@ -163,6 +174,28 @@ with gr.Blocks(title="NEO VIDEO GEN", theme=gr.themes.Soft()) as demo:
             run_ltx,
             [endpoint, workflow, prompt, prompt_node, start_image, image_node, timeout],
             [video, status],
+        )
+
+    with gr.Tab("Shona Narration — Experimental"):
+        gr.Markdown(
+            "### Shona text-to-speech prototype\n"
+            "This experimental tab uses the F5-TTS OpenBible Shona checkpoint. Upload a clean "
+            "5–10 second reference voice clip and provide its exact Shona transcript; then enter "
+            "the text to speak. The model downloads its checkpoint from Hugging Face on first use.\n\n"
+            "**Research-only warning:** this checkpoint is published under CC BY-SA 4.0. Do not "
+            "use it for NEO paid customer generation or redistribute adapted weights until the "
+            "commercial and share-alike obligations have been reviewed. It is not dialect-certified."
+        )
+        s_reference_audio = gr.Audio(label="Reference Shona voice (5–10 seconds)", type="filepath")
+        s_reference_text = gr.Textbox(label="Exact transcript of reference recording", lines=2)
+        s_target_text = gr.Textbox(label="Shona narration to generate", lines=5, max_lines=8)
+        s_button = gr.Button("Generate experimental Shona narration", variant="primary")
+        s_audio = gr.Audio(label="Generated Shona narration", type="filepath")
+        s_status = gr.Textbox(label="Status", interactive=False)
+        s_button.click(
+            run_shona_tts,
+            [s_reference_audio, s_reference_text, s_target_text],
+            [s_audio, s_status],
         )
 
     with gr.Tab("Project"):
