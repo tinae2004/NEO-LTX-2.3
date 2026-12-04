@@ -1,0 +1,107 @@
+name: Shona F5-TTS CPU inference test
+
+on:
+  workflow_dispatch:
+    inputs:
+      hf_dataset_repo:
+        description: Private Hugging Face dataset repo containing the reference audio
+        required: true
+        type: string
+      audio_filename:
+        description: Audio filename inside that dataset repo
+        required: true
+        type: string
+        default: reference.m4a
+      reference_text:
+        description: Exact words spoken in the reference recording
+        required: true
+        type: string
+        default: "Mangwanani, mamukasei? Munofara here?"
+      target_text:
+        description: Shona sentence to generate
+        required: true
+        type: string
+        default: "Ndinokuda zvangu svosvai."
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shona-cpu-inference-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CPU-only PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install NEO Shona runtime
+        run: pip install -e ".[shona-tts]"
+
+      - name: Download private reference audio
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: ${{ inputs.hf_dataset_repo }}
+          AUDIO_FILENAME: ${{ inputs.audio_filename }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::Add HF_TOKEN as a GitHub Actions repository secret first."
+            exit 1
+          fi
+          python -m pip install "huggingface_hub>=0.25"
+          python - <<'PY'
+          import os
+          from huggingface_hub import hf_hub_download
+          path = hf_hub_download(
+              repo_id=os.environ["HF_DATASET_REPO"],
+              repo_type="dataset",
+              filename=os.environ["AUDIO_FILENAME"],
+              token=os.environ["HF_TOKEN"],
+              local_dir="/tmp/neo-shona-input",
+          )
+          print(f"Reference audio downloaded: {os.path.basename(path)}")
+          with open("/tmp/neo-shona-audio-path", "w") as f:
+              f.write(path)
+          PY
+
+      - name: Generate Shona speech on CPU
+        env:
+          REFERENCE_TEXT: ${{ inputs.reference_text }}
+          TARGET_TEXT: ${{ inputs.target_text }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from neo_video_gen.shona.tts import generate_shona_audio
+
+          audio_path = Path("/tmp/neo-shona-audio-path").read_text().strip()
+          output = generate_shona_audio(
+              reference_audio=audio_path,
+              reference_text=os.environ["REFERENCE_TEXT"],
+              target_text=os.environ["TARGET_TEXT"],
+          )
+          Path("shona-output").mkdir(exist_ok=True)
+          Path(output).replace("shona-output/narration.wav")
+          print("Generated WAV successfully on CPU.")
+          PY
+
+      - name: Upload generated WAV
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neo-shona-cpu-test
+          path: shona-output/
+          if-no-files-found: warn
+          retention-days: 7
