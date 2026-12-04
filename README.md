@@ -36,6 +36,10 @@ Node IDs are specific to each workflow. The tab requires an image because this f
 
 Start with short, low-resolution output on the 24GB RTX 3090. Use Ampere-compatible quantization/workflows; do not assume every FP8 kernel is supported on RTX 30-series. Log peak VRAM, generation wall time, output duration and audio/video synchronization. Offloading may be required and may reduce speed. Do not assume 720p or long clips will fit until measured.
 
+## Experimental Shona narration
+
+The `Shona Narration — Experimental` tab uses an F5-TTS Shona checkpoint with a user-supplied reference voice and transcript. Install `.[app,shona-tts]` to enable it. The checkpoint is CC BY-SA 4.0 and is **not cleared for NEO commercial customer use**; see [docs/SHONA_ENGINE.md](docs/SHONA_ENGINE.md) before using it. This prototype outputs narration audio only; fal video integration and lip-sync are not implemented.
+
 ## Honest status
 
 The app submits generation jobs to an already-running ComfyUI endpoint. It does **not** rent Vast.ai GPUs automatically. GPU rental is a separate, manually controlled action. Hunyuan 480p is a visual-only mode; Shona speech and lip-sync integration remain future work.
