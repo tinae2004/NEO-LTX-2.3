@@ -1,4 +1,4 @@
-name: NEO Shona F5-TTS - Vast 4GB+ GPU Test
+name: NEO Shona F5-TTS - Vast 8GB+ GPU Test
 
 on:
   workflow_dispatch:
@@ -87,7 +87,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install requests vastai "huggingface_hub>=0.25"
 
-      - name: Rent one 4GB+ GPU, run F5-TTS, and destroy instance
+      - name: Rent one 8GB+ GPU, run F5-TTS, and destroy instance
         run: python scripts/run_shona_vast.py
 
       - name: Upload generated Shona WAV
