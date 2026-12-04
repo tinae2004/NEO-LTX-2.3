@@ -36,7 +36,7 @@ def main():
     hourly_cap = float(os.environ.get("MAX_HOURLY_USD", "0.20"))
     budget = float(os.environ.get("BUDGET_USD", "0.50"))
     max_hours = float(os.environ.get("MAX_HOURS", "0.50"))
-    min_vram_mb = 4096
+    min_vram_mb = 8192
 
     if not key or not hf_token or not dataset or not filename:
         raise SystemExit("Missing Vast/HF credentials or private dataset/audio filename.")
@@ -81,7 +81,7 @@ def main():
         run(["vastai", "set", "api-key", key], env=agent_env)
         run(["vastai", "create", "ssh-key", (Path(str(key_path) + ".pub")).read_text().strip()], env=agent_env)
 
-        print("Searching verified, rentable Vast GPUs with at least 4GB VRAM.", flush=True)
+        print("Searching verified, rentable Vast GPUs with at least 8GB VRAM.", flush=True)
         offers = api("POST", "/bundles/", {
             "num_gpus": {"eq": 1},
             "verified": {"eq": True},
@@ -109,7 +109,7 @@ def main():
             except (TypeError, ValueError):
                 continue
         if not eligible:
-            raise SystemExit("No verified 4GB+ GPU met price, RAM, disk and reliability limits. No rental made.")
+            raise SystemExit("No verified 8GB+ GPU met price, RAM, disk and reliability limits. No rental made.")
 
         eligible.sort(key=lambda row: (row[0], row[1]))
         selected = eligible[0][2]
@@ -241,12 +241,19 @@ PY
 
     finally:
         if instance_id is not None:
-            try:
-                print(f"DESTROYING_VAST_INSTANCE={instance_id}", flush=True)
-                api("DELETE", f"/instances/{instance_id}/")
-                print("VAST_DESTROY_REQUEST_ACCEPTED", flush=True)
-            except Exception as exc:
-                print(f"CRITICAL_DESTROY_FAILURE instance={instance_id}: {exc}", file=sys.stderr, flush=True)
+            destroyed = False
+            for attempt in range(1, 4):
+                try:
+                    print(f"DESTROYING_VAST_INSTANCE={instance_id} attempt={attempt}/3", flush=True)
+                    api("DELETE", f"/instances/{instance_id}/")
+                    destroyed = True
+                    print("VAST_DESTROY_REQUEST_ACCEPTED", flush=True)
+                    break
+                except Exception as exc:
+                    print(f"DESTROY_ATTEMPT_FAILED instance={instance_id} attempt={attempt}: {exc}", file=sys.stderr, flush=True)
+                    time.sleep(3)
+            if not destroyed:
+                print(f"CRITICAL_DESTROY_FAILURE instance={instance_id}: manual Vast dashboard termination required", file=sys.stderr, flush=True)
         if agent_started:
             run(["ssh-agent", "-k"], env=agent_env, check=False,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
