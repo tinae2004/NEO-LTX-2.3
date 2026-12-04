@@ -183,6 +183,14 @@ def main():
         repo_url = "https://github.com/tinae2004/NEO-LTX-2.3.git"
         remote_python = r'''
 set -euo pipefail
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg
+if [[ "$REMOTE_AUDIO" == *.m4a || "$REMOTE_AUDIO" == *.mp3 || "$REMOTE_AUDIO" == *.mp4 ]]; then
+  ffmpeg -y -i "$REMOTE_AUDIO" -ac 1 -ar 24000 /workspace/neo-shona-reference.wav
+  export NEO_REFERENCE_AUDIO=/workspace/neo-shona-reference.wav
+else
+  export NEO_REFERENCE_AUDIO="$REMOTE_AUDIO"
+fi
 mkdir -p /workspace/neo-shona
 if [ ! -d /workspace/neo-shona/.git ]; then
   git clone --depth 1 --branch neo-shona-engine REPO_URL /workspace/neo-shona
@@ -215,7 +223,7 @@ PY
             env=agent_env, timeout=60)
 
         remote_env = " ".join([
-            "NEO_REFERENCE_AUDIO=" + shlex.quote(remote_audio),
+            "REMOTE_AUDIO=" + shlex.quote(remote_audio),
             "NEO_REFERENCE_TEXT=" + shlex.quote(ref_text),
             "NEO_TARGET_TEXT=" + shlex.quote(target_text),
         ])
