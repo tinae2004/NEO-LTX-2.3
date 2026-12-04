@@ -64,3 +64,36 @@ Use these controlled labels: `zezuru`, `karanga`, `manyika`, `korekore`, `ndau`,
 ## ASR is not TTS\n\nThe WAXAL Shona `sna_asr` recordings are useful for speech recognition and pronunciation analysis. They do not automatically provide the clean, consistent, scripted, single-speaker data normally needed to adapt a high-quality TTS voice. For Shona TTS, NEO should recruit consenting native speakers and record a balanced script set with explicit commercial model-training consent, clean microphone technique, consistent recording conditions, and human-verified transcripts. Collect different speakers and varieties separately; do not claim a dialect is supported until native speakers evaluate it.\n\n## Training is a later milestone
 
 After collecting a rights-cleared, speaker-disjoint and human-reviewed seed corpus, benchmark candidate TTS architectures. Compare pronunciation, intelligibility, naturalness, dialect fidelity, speaker consistency and inference speed. Do not choose a model family just because it is popular or because a tiny demo checkpoint exists. Hunyuan fine-tuning is a separate visual-language experiment and will not teach its video transformer to speak.
+
+
+## Experimental Shona narration prototype
+
+The Gradio app now includes a **Shona Narration — Experimental** tab backed by the public
+`multilingual-tts/F5-TTS-OpenBible-Shona` checkpoint.
+
+- The checkpoint is downloaded on first inference; model weights are not committed to Git.
+- The model uses a 5–10 second reference recording plus its exact transcript to guide the voice.
+- Install the optional runtime with `pip install -e ".[app,shona-tts]"`.
+- Start the app with `python app.py`, then open the Shona Narration tab.
+- The first request needs internet access and enough GPU/CPU memory to load F5-TTS and Vocos.
+- Use a clean, single-speaker reference clip. Try short sentences first and have a fluent Shona
+  speaker review the result.
+
+### Licensing and production gate
+
+The referenced checkpoint is marked **CC BY-SA 4.0**. This prototype is for technical evaluation
+only. Do not expose it as NEO's paid customer voice, redistribute modified weights, or claim
+commercial clearance until the model licence, underlying Open Bible audio/text rights, attribution,
+and share-alike implications have been reviewed for NEO's intended service. The separate
+`manassehzw/sna-dataset-annotated` dataset is marked CC BY 4.0, but that alone does not grant
+rights to use a different checkpoint or erase upstream obligations.
+
+This is a generic Shona prototype, not verified Zezuru/Karanga/Manyika/Korekore coverage. Keep
+dialect labels unknown until native speakers evaluate and approve them. Generated speech quality,
+pronunciation, and latency must be benchmarked; this code does not claim those tests have passed.
+
+### Known implementation boundary
+
+The tab generates a WAV narration file only. It does not call fal.ai, alter the video, perform
+lip-sync, or create a finished audiovisual clip. The next integration stage can pass the WAV to
+NEO's video pipeline after separate cost, rights, and synchronization tests.
