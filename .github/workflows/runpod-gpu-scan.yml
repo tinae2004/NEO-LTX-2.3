@@ -2,6 +2,11 @@ name: RunPod GPU Availability Scan
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - neo-video-gen
+    paths:
+      - ".github/workflows/runpod-gpu-scan.yml"
 
 permissions:
   contents: read
