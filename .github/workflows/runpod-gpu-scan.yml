@@ -1,0 +1,137 @@
+name: RunPod GPU Availability Scan
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runpod-gpu-scan
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check API key is configured
+        env:
+          RUNPOD_API_KEY: ${{ secrets.RUNPOD_API_KEY }}
+        run: |
+          if [ -z "$RUNPOD_API_KEY" ]; then
+            echo "::error::RUNPOD_API_KEY is missing from GitHub Actions secrets."
+            exit 1
+          fi
+
+      - name: Query RunPod GPU catalog (read-only)
+        env:
+          RUNPOD_API_KEY: ${{ secrets.RUNPOD_API_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p runpod-scan
+          for cloud in SECURE COMMUNITY; do
+            code=$(curl --silent --show-error --output "runpod-scan/${cloud,,}.json" --write-out "%{http_code}" \
+              --get "https://api.runpod.io/v2/catalog/gpus" \
+              --header "Authorization: Bearer $RUNPOD_API_KEY" \
+              --data-urlencode "include=AVAILABILITY" \
+              --data-urlencode "product=POD" \
+              --data-urlencode "cloud=$cloud")
+            if [ "$code" != "200" ]; then
+              echo "::error::RunPod API returned HTTP $code for $cloud catalog."
+              python -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); print(json.dumps(d, indent=2)[:3000])' "runpod-scan/${cloud,,}.json" || true
+              exit 1
+            fi
+          done
+
+      - name: Build sorted GPU report
+        run: |
+          python - <<'PY'
+          import json, csv
+          from pathlib import Path
+
+          reports = {}
+          for cloud in ("secure", "community"):
+              payload = json.loads(Path(f"runpod-scan/{cloud}.json").read_text())
+              reports[cloud] = {g["id"]: g for g in payload.get("gpus", [])}
+
+          ids = sorted(set(reports["secure"]) | set(reports["community"]))
+          rows = []
+          for gpu_id in ids:
+              s = reports["secure"].get(gpu_id, {})
+              c = reports["community"].get(gpu_id, {})
+              g = s or c
+              sp = (s.get("price") or {}).get("secure")
+              cp = (c.get("price") or {}).get("community")
+              sa = s.get("availability", "NOT LISTED")
+              ca = c.get("availability", "NOT LISTED")
+              sm = (s.get("maxCount") or {}).get("secure")
+              cm = (c.get("maxCount") or {}).get("community")
+              dcs = sorted({d.get("id", "") for d in (s.get("dataCenters") or []) + (c.get("dataCenters") or []) if d.get("id")})
+              rows.append({
+                  "gpu": g.get("name") or gpu_id,
+                  "gpu_id": gpu_id,
+                  "vram_gb": g.get("memory", ""),
+                  "secure_price_usd_hr": sp if sp is not None else "",
+                  "secure_availability": sa,
+                  "secure_max_gpu_count": sm if sm is not None else "",
+                  "community_price_usd_hr": cp if cp is not None else "",
+                  "community_availability": ca,
+                  "community_max_gpu_count": cm if cm is not None else "",
+                  "data_centers": ", ".join(dcs),
+              })
+
+          def price_key(row):
+              vals = [float(row[k]) for k in ("community_price_usd_hr", "secure_price_usd_hr") if row[k] != ""]
+              return min(vals) if vals else float("inf")
+
+          rows.sort(key=lambda r: (price_key(r), -(int(r["vram_gb"] or 0)), r["gpu"]))
+          csv_path = Path("runpod-scan/gpu-availability.csv")
+          with csv_path.open("w", newline="") as f:
+              writer = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ["gpu"])
+              writer.writeheader()
+              writer.writerows(rows)
+
+          def fmt(v):
+              return "—" if v == "" else str(v)
+          lines = [
+              "# RunPod GPU availability scan",
+              "",
+              f"Scanned {len(rows)} GPU models. Sorted by lowest listed hourly price (USD).",
+              "",
+              "| GPU | VRAM | Secure $/hr | Secure stock | Community $/hr | Community stock |",
+              "|---|---:|---:|---|---:|---|",
+          ]
+          for r in rows:
+              lines.append("| " + " | ".join([
+                  r["gpu"], fmt(r["vram_gb"]), fmt(r["secure_price_usd_hr"]),
+                  r["secure_availability"], fmt(r["community_price_usd_hr"]),
+                  r["community_availability"]
+              ]) + " |")
+          lines += [
+              "",
+              "## Notes",
+              "- Read-only catalog query. This workflow does not create, start, stop, or rent any pod.",
+              "- Stock labels are RunPod's live availability categories (HIGH/MEDIUM/LOW/NONE), not guaranteed reservations.",
+              "- Prices are USD per GPU-hour as returned by the catalog; actual checkout price and capacity can change.",
+              "- CSV includes maximum GPU counts and data-center IDs where returned.",
+          ]
+          Path("runpod-scan/REPORT.md").write_text("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Publish report in workflow summary
+        if: always()
+        run: |
+          if [ -f runpod-scan/REPORT.md ]; then
+            cat runpod-scan/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload CSV and raw catalog snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runpod-gpu-availability
+          path: runpod-scan/
+          if-no-files-found: warn
+          retention-days: 7
