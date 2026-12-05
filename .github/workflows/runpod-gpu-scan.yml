@@ -207,3 +207,5 @@ jobs:
           path: runpod-scan/
           if-no-files-found: warn
           retention-days: 7
+
+# Re-run trigger: expanded POD, SERVERLESS, and CLUSTER inventory scan.
