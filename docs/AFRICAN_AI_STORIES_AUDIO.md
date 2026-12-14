@@ -34,10 +34,33 @@ You can bypass TTS and use a recorded WAV:
 ## Install MuseTalk separately
 
 Use a separate cloud worker or separate virtual environment. Do not install
-MuseTalk packages into the NEO_DATA_DIR/venv used by Hunyuan.
+MuseTalk packages into the NEO_DATA_DIR/venv used by Hunyuan. The upstream
+MuseTalk guide recommends Python 3.10, CUDA 11.7/11.8, and PyTorch 2.0.1.
+The existing Hunyuan worker checks for PyTorch 2.6+, so sharing its environment
+would create a dependency conflict.
 
-Follow the official MuseTalk installation instructions and download its
-1.5 model assets. Required checkout layout:
+On a dedicated Linux GPU worker, follow the upstream environment setup:
+
+    conda create -n MuseTalk python==3.10 -y
+    conda activate MuseTalk
+    pip install torch==2.0.1 torchvision==0.15.2 torchaudio==2.0.2 --index-url https://download.pytorch.org/whl/cu118
+    git clone https://github.com/TMElyralab/MuseTalk.git
+    cd MuseTalk
+    pip install -r requirements.txt
+    pip install --no-cache-dir -U openmim
+    mim install mmengine
+    mim install "mmcv==2.0.1"
+    mim install "mmdet==3.1.0"
+    mim install "mmpose==1.1.0"
+    sudo apt-get update
+    sudo apt-get install -y ffmpeg
+    sh ./download_weights.sh
+
+The weight script downloads the MuseTalk 1.5 UNet plus supporting VAE,
+Whisper, DWPose, SyncNet and face-parsing assets. These downloads are large;
+use persistent storage and do not run them on the Hunyuan worker's environment.
+
+Required checkout layout:
 - scripts/inference.py
 - models/musetalkV15/unet.pth
 - models/musetalkV15/musetalk.json
