@@ -80,5 +80,21 @@ class MuseTalkAdapterTests(unittest.TestCase):
         self.assertEqual(command[-1], "v15")
         self.assertIn("/models/musetalkV15/unet.pth", command)
 
+    def test_existing_audio_requires_video_for_lipsync(self):
+        from argparse import Namespace
+        from scripts.african_story_audio import main
+        with tempfile.TemporaryDirectory() as temp:
+            audio = Path(temp) / "dialogue.wav"
+            audio.write_bytes(b"RIFF" + b"x" * 50)
+            args = Namespace(
+                timeout=1800, audio=audio, text=None, video=None,
+                output=Path(temp) / "output.mp4", voice="rufaro", seed=None,
+                musetalk_dir=Path("."), musetalk_python="python",
+                bbox_shift=-7, keep_workdir=False,
+            )
+            with patch("scripts.african_story_audio.parse_args", return_value=args):
+                with self.assertRaisesRegex(SystemExit, "--video is required"):
+                    main()
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
