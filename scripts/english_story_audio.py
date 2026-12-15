@@ -90,6 +90,10 @@ def generate_english_tts(
     if download_timeout_seconds <= 0:
         raise ValueError("download_timeout_seconds must be positive.")
 
+    target = Path(output_path).expanduser()
+    if target.suffix.lower() != ".wav":
+        raise ValueError("Kokoro local output must use a .wav file extension.")
+
     default_model, default_voices = _default_model_paths()
     resolved_model = Path(model_path).expanduser() if model_path else default_model
     resolved_voices = Path(voices_path).expanduser() if voices_path else default_voices
@@ -125,9 +129,6 @@ def generate_english_tts(
         if samples is None or len(samples) == 0:
             raise EnglishTtsError("Kokoro returned no audio samples.")
 
-        target = Path(output_path).expanduser()
-        if target.suffix.lower() != ".wav":
-            raise ValueError("Kokoro local output must use a .wav file extension.")
         target.parent.mkdir(parents=True, exist_ok=True)
         sf.write(str(target), samples, int(sample_rate), subtype="PCM_16")
         if not target.is_file() or target.stat().st_size <= 44:
