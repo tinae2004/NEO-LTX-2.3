@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """English-first TTS adapter for NEO African AI Stories.
 
-This is an optional audio stage. It does not import or modify Hunyuan/LTX.
-The provider/model are configurable so the backend can be migrated without
-changing story-generation code.
+This optional audio stage does not import or modify Hunyuan/LTX. Provider
+settings are configurable so the backend can be migrated independently.
 """
 from __future__ import annotations
 
@@ -78,7 +77,6 @@ def generate_english_tts(
 
     content_type = response.headers.get("Content-Type", "").lower()
     audio = response.content
-    # MP3 files commonly begin with an ID3 tag or an MPEG audio frame sync.
     looks_like_mp3 = audio.startswith(b"ID3") or (
         len(audio) >= 2 and audio[0] == 0xFF and (audio[1] & 0xE0) == 0xE0
     )
@@ -117,6 +115,7 @@ def main() -> int:
             api_key=os.getenv("OPENAI_API_KEY", ""),
             voice=args.voice,
             model=args.model,
+            base_url=os.getenv("ENGLISH_TTS_BASE_URL", DEFAULT_API_URL),
             timeout_seconds=args.timeout,
         )
     except (EnglishTtsError, ValueError) as exc:
