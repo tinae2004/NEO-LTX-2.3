@@ -97,7 +97,7 @@ def main():
     p.add_argument("--min-ram-gb", type=int, default=32)
     p.add_argument("--min-disk-gb", type=int, default=80)
     p.add_argument("--limit", type=int, default=1000)
-    p.add_argument("--output", default="vast-ltx-gpu-market.json")
+    p.add_argument("--output", default="vast-ltx-4090-scan.json")
     a = p.parse_args()
     if not (0 < a.max_hourly_usd <= 0.75 and a.min_ram_gb >= 16 and a.min_disk_gb >= 40):
         raise SystemExit("Safety limits: hourly <= $0.75, RAM >=16GB, disk >=40GB.")
