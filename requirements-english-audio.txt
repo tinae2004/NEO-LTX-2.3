@@ -1,3 +1,4 @@
-# Local CPU-capable English speech synthesis; no hosted API client.
+# Free local English TTS and orchestration dependencies.
 kokoro-onnx==0.6.1
 soundfile>=0.12.1,<1.0
+requests>=2.31,<3
