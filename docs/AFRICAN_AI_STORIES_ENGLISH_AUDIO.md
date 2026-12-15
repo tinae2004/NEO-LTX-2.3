@@ -1,57 +1,81 @@
-# African AI Stories: English-first audio
+# African AI Stories: free local English audio
 
 English is the default narration/dialogue language for new global-facing stories.
-The existing Shona adapter remains available as an optional language path.
-This audio stage is separate from HunyuanVideo and LTX-2.3: it does not change
-their code, weights, Python environments, GPU requirements, or generation flow.
+The English voice stage uses **Kokoro-82M through Kokoro-ONNX**. Inference runs
+locally on CPU or GPU; NEO does not call OpenAI, ElevenLabs, or another paid
+speech API, and no API key is required.
 
-## Quick smoke test (no GPU)
+The model is downloaded from the public upstream release on first run and
+cached locally. Keep the model files in the cache rather than committing the
+large binary weights into this repository.
 
-1. Add an API key named `OPENAI_API_KEY` in GitHub:
-   Repository Settings -> Secrets and variables -> Actions -> New repository secret.
-2. Open Actions -> English TTS smoke test -> Run workflow.
-3. Enter a short English line and select a voice. `marin` is the default.
-4. After the workflow finishes, open its Artifacts section and download
-   `neo-english-tts-sample` to listen to the MP3.
+## Run from GitHub Actions on a phone
 
-Never paste the API key into a workflow input, source file, commit, or chat.
-The workflow does not print the key and does not rent a GPU.
+1. Open the [Free local English TTS smoke test](https://github.com/tinae2004/NEO-LTX-2.3/actions/workflows/english-tts-smoke-test.yml).
+2. Tap **Run workflow**.
+3. Keep the sample dialogue or enter your own short line.
+4. Pick a voice (start with af_heart) and speed (1.0).
+5. Run the workflow. When it succeeds, open the run and download the
+   neo-free-english-tts-sample artifact. It contains a WAV file.
+
+No OPENAI_API_KEY or SHONA_API_KEY secret is used by this English workflow.
+The workflow downloads the model once for that runner, generates speech on
+the runner's CPU, and uploads the WAV. GitHub Actions usage is subject to the
+repository/account's included minutes and usage limits; a paid runner is not
+required by this workflow.
 
 ## Local usage
 
-Install the lightweight dependency if it is not already installed:
+Install the pinned dependencies:
 
-    python -m pip install requests
+    python -m pip install -r requirements-english-audio.txt
 
-Set the key in the environment, then run:
+Generate a voice track:
 
-    export OPENAI_API_KEY="your-api-key"
     python scripts/english_story_audio.py \
       --text "The last rain is coming. We must save our village." \
-      --voice marin \
-      --output english_story_sample.mp3
+      --voice af_heart \
+      --speed 1.0 \
+      --output english_story_sample.wav
 
-The provider endpoint, model, voice, and timeout can be configured through
-`ENGLISH_TTS_BASE_URL`, `ENGLISH_TTS_MODEL`, `ENGLISH_TTS_VOICE`, and
-the `--timeout` argument.
+On the first run, the two Kokoro model files are downloaded into
+~/.cache/neo-kokoro (or the folder named by NEO_TTS_CACHE_DIR). Later runs
+reuse the cached files. You can also supply existing files with --model-path
+and --voices-path.
 
-## Provider lifecycle warning
+## Voices
 
-OpenAI currently lists `gpt-4o-mini-tts` and the older `tts-1` models as
-deprecated, with shutdown scheduled for January 6, 2027. OpenAI points to
-`gpt-realtime-2.1-mini` through the Realtime API, but that is not a
-drop-in replacement for the file-based Speech API. This adapter is therefore
-a short-lived smoke-test integration, not a production lock-in. Before
-production, select and test a supported file-based TTS provider or implement
-the Realtime migration and verify that it reads story dialogue accurately.
+The adapter defaults to af_heart. Other tested-in-workflow choices include
+af_bella, af_nicole, af_sarah, am_fenrir, am_michael, and am_puck.
+These are preset English voices from the Kokoro voice pack. Results can vary
+by line and pronunciation, so listen to the sample before batch production.
+Use scene-sized narration chunks for long stories rather than one enormous
+request. The voice list and model card are maintained upstream:
+https://huggingface.co/hexgrad/Kokoro-82M
 
-## Production notes
+## Licensing and honest cost boundaries
 
-- Treat English as the default for new global-facing story output.
-- Keep Shona available for local-language versions and culturally grounded
-  dialogue; do not delete the existing Shona script, tests, or workflow.
-- The generated voice is AI-generated. Clearly disclose this to viewers/listeners.
-- Check current API prices, quotas, and commercial-use terms before batch
-  production. A ChatGPT subscription does not include API usage credit.
-- This adapter creates audio only. It does not perform lip-sync, subtitles,
-  video rendering, or GPU provisioning.
+The Kokoro-82M model weights are published under Apache-2.0. The
+kokoro-onnx inference package is MIT-licensed. Review upstream notices and
+model terms before distributing weights or building a commercial release.
+
+This removes per-character hosted TTS API charges, but it does not make every
+part of video production free. Model downloads use internet data, and inference
+uses CPU/GPU compute. If NEO runs TTS on an already available local or included
+runner, there is no separate TTS API bill. Renting a GPU or exceeding an
+Actions quota can still cost money.
+
+## Shona remains preserved
+
+The existing scripts/african_story_audio.py file and its MuseTalk lip-sync
+logic are unchanged. That script currently calls the configured Shona Studio
+endpoint when SHONA_API_KEY is supplied, so the Shona route is not yet a
+zero-cost local route. This change makes English local/API-free without
+silently replacing or damaging the existing Shona implementation.
+
+## Scope
+
+This adapter generates WAV narration/audio only. It does not by itself write
+stories, render video, generate subtitles, or run lip-sync. The existing
+Hunyuan/LTX generation path is left untouched. AI-generated voices should be
+disclosed to viewers/listeners.
