@@ -1,0 +1,55 @@
+name: NEO LTX Distilled 4090 - Vast Read-Only Scan
+on:
+  workflow_dispatch:
+    inputs:
+      max_hourly_usd:
+        description: Maximum advertised GPU hourly rate (USD)
+        required: true
+        type: number
+        default: 0.50
+      min_ram_gb:
+        description: Minimum system RAM in GB
+        required: true
+        type: number
+        default: 64
+      min_disk_gb:
+        description: Minimum temporary disk in GB
+        required: true
+        type: number
+        default: 140
+permissions:
+  contents: read
+concurrency:
+  group: neo-ltx-vast-readonly-scan
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout isolated LTX experiment branch
+        uses: actions/checkout@v4
+        with:
+          ref: ltx-distilled-4090
+      - name: Install scanner dependency
+        run: python -m pip install requests
+      - name: Run scanner unit tests (no GPU cost)
+        run: python -m unittest discover -s tests -p 'test_scan_vast_ltx_4090.py' -v
+      - name: Run read-only Vast market scan
+        env:
+          VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
+          MAX_HOURLY: ${{ inputs.max_hourly_usd }}
+          MIN_RAM: ${{ inputs.min_ram_gb }}
+          MIN_DISK: ${{ inputs.min_disk_gb }}
+        run: |
+          python scripts/scan_vast_ltx_4090.py \
+            --max-hourly-usd "$MAX_HOURLY" \
+            --min-ram-gb "$MIN_RAM" \
+            --min-disk-gb "$MIN_DISK"
+      - name: Upload market report
+        uses: actions/upload-artifact@v4
+        with:
+          name: vast-ltx-4090-market-scan
+          path: vast-ltx-4090-scan.json
+          if-no-files-found: error
+          retention-days: 7
