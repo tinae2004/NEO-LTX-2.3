@@ -1,108 +1,161 @@
 #!/usr/bin/env python3
-"""English-first TTS adapter for NEO African AI Stories.
+"""Local, API-free English TTS for NEO African AI Stories.
 
-This optional audio stage does not import or modify Hunyuan/LTX. Provider
-settings are configurable so the backend can be migrated independently.
+Uses Kokoro-82M through ONNX Runtime. The model and voice pack are downloaded
+from the public upstream release on first use, cached locally, and reused.
+No API key or hosted inference service is involved.
 """
 from __future__ import annotations
 
 import argparse
 import os
+import shutil
+import urllib.request
 from pathlib import Path
 
-import requests
-
-DEFAULT_API_URL = "https://api.openai.com/v1/audio/speech"
-DEFAULT_MODEL = "gpt-4o-mini-tts"
-DEFAULT_VOICE = "marin"
-DEFAULT_INSTRUCTIONS = (
-    "Speak clearly in natural, warm, expressive English suitable for an "
-    "African cinematic story. Use a measured pace and pronounce names carefully."
+DEFAULT_VOICE = "af_heart"
+DEFAULT_SPEED = 1.0
+DEFAULT_MODEL_URL = (
+    "https://github.com/thewh1teagle/kokoro-onnx/releases/download/"
+    "model-files-v1.1/kokoro-v1.0.onnx"
 )
+DEFAULT_VOICES_URL = (
+    "https://github.com/thewh1teagle/kokoro-onnx/releases/download/"
+    "model-files-v1.1/voices-v1.0.bin"
+)
+MAX_TEXT_CHARACTERS = 12000
 
 
 class EnglishTtsError(RuntimeError):
-    """Raised when the English speech provider fails or returns invalid audio."""
+    """Raised when local English speech synthesis fails."""
+
+
+def _download_asset(url: str, target: Path, timeout_seconds: int) -> Path:
+    """Download one public model asset atomically, without API credentials."""
+    target = target.expanduser()
+    if target.is_file() and target.stat().st_size > 0:
+        return target
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".part")
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "NEO-African-AI-Stories/1.0"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+            with temporary.open("wb") as output:
+                shutil.copyfileobj(response, output)
+        if not temporary.is_file() or temporary.stat().st_size == 0:
+            raise EnglishTtsError(f"Downloaded model asset is empty: {target.name}")
+        os.replace(temporary, target)
+    except Exception as exc:
+        temporary.unlink(missing_ok=True)
+        if isinstance(exc, EnglishTtsError):
+            raise
+        raise EnglishTtsError(
+            f"Could not download {target.name} from the public Kokoro release: {exc}"
+        ) from exc
+    return target
+
+
+def _default_model_paths() -> tuple[Path, Path]:
+    cache_root = Path(
+        os.getenv("NEO_TTS_CACHE_DIR", str(Path.home() / ".cache" / "neo-kokoro"))
+    ).expanduser()
+    return cache_root / "kokoro-v1.0.onnx", cache_root / "voices-v1.0.bin"
 
 
 def generate_english_tts(
     text: str,
     output_path: Path,
     *,
-    api_key: str,
     voice: str = DEFAULT_VOICE,
-    model: str = DEFAULT_MODEL,
-    instructions: str = DEFAULT_INSTRUCTIONS,
-    base_url: str = DEFAULT_API_URL,
-    timeout_seconds: int = 180,
+    speed: float = DEFAULT_SPEED,
+    model_path: Path | None = None,
+    voices_path: Path | None = None,
+    download_timeout_seconds: int = 900,
 ) -> Path:
     clean_text = text.strip()
     if not clean_text:
-        raise ValueError("English dialogue cannot be empty.")
-    if len(clean_text) > 4096:
-        raise ValueError("Dialogue is too long for this smoke-test adapter (max 4096 characters).")
-    if not api_key.strip():
-        raise ValueError("OPENAI_API_KEY is required for English TTS.")
-    if not voice.strip() or not model.strip():
-        raise ValueError("TTS voice and model must not be empty.")
-    if timeout_seconds <= 0:
-        raise ValueError("timeout_seconds must be positive.")
-
-    payload = {
-        "model": model.strip(),
-        "voice": voice.strip(),
-        "input": clean_text,
-        "instructions": instructions,
-        "response_format": "mp3",
-    }
-    try:
-        response = requests.post(
-            base_url,
-            headers={
-                "Authorization": f"Bearer {api_key.strip()}",
-                "Content-Type": "application/json",
-                "Accept": "audio/mpeg",
-            },
-            json=payload,
-            timeout=timeout_seconds,
+        raise ValueError("English narration cannot be empty.")
+    if len(clean_text) > MAX_TEXT_CHARACTERS:
+        raise ValueError(
+            f"Narration is too long for one request (max {MAX_TEXT_CHARACTERS} characters). "
+            "Split a long story into scene-sized narration sections."
         )
-    except requests.RequestException as exc:
-        raise EnglishTtsError(f"English TTS request failed: {exc}") from exc
+    if not voice.strip():
+        raise ValueError("Kokoro voice ID must not be empty.")
+    if speed <= 0 or speed > 2.0:
+        raise ValueError("Speed must be greater than 0 and no more than 2.0.")
+    if download_timeout_seconds <= 0:
+        raise ValueError("download_timeout_seconds must be positive.")
 
-    if not response.ok:
-        detail = response.text[:500] if response.text else "No error details returned."
-        raise EnglishTtsError(
-            f"English TTS returned HTTP {response.status_code}: {detail}"
-        )
+    default_model, default_voices = _default_model_paths()
+    resolved_model = Path(model_path).expanduser() if model_path else default_model
+    resolved_voices = Path(voices_path).expanduser() if voices_path else default_voices
 
-    content_type = response.headers.get("Content-Type", "").lower()
-    audio = response.content
-    looks_like_mp3 = audio.startswith(b"ID3") or (
-        len(audio) >= 2 and audio[0] == 0xFF and (audio[1] & 0xE0) == 0xE0
+    resolved_model = _download_asset(
+        os.getenv("KOKORO_MODEL_URL", DEFAULT_MODEL_URL),
+        resolved_model,
+        download_timeout_seconds,
     )
-    if "audio" not in content_type and not looks_like_mp3:
-        raise EnglishTtsError(
-            "Provider response was not audio/MP3. "
-            f"Content-Type={content_type or 'missing'}"
-        )
-    if len(audio) < 128:
-        raise EnglishTtsError("Provider returned an empty or truncated MP3.")
+    resolved_voices = _download_asset(
+        os.getenv("KOKORO_VOICES_URL", DEFAULT_VOICES_URL),
+        resolved_voices,
+        download_timeout_seconds,
+    )
 
-    target = output_path.expanduser()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(audio)
-    return target
+    try:
+        from kokoro_onnx import Kokoro
+        import soundfile as sf
+    except ImportError as exc:
+        raise EnglishTtsError(
+            "Local TTS dependencies are missing. Install with: "
+            "python -m pip install -r requirements-english-audio.txt"
+        ) from exc
+
+    try:
+        engine = Kokoro(str(resolved_model), str(resolved_voices))
+        samples, sample_rate = engine.create(
+            clean_text,
+            voice=voice.strip(),
+            speed=float(speed),
+            lang="en-us",
+        )
+        if samples is None or len(samples) == 0:
+            raise EnglishTtsError("Kokoro returned no audio samples.")
+
+        target = Path(output_path).expanduser()
+        if target.suffix.lower() != ".wav":
+            raise ValueError("Kokoro local output must use a .wav file extension.")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(target), samples, int(sample_rate), subtype="PCM_16")
+        if not target.is_file() or target.stat().st_size <= 44:
+            raise EnglishTtsError("Kokoro did not produce a valid WAV audio file.")
+        return target
+    except EnglishTtsError:
+        raise
+    except Exception as exc:
+        raise EnglishTtsError(f"Local Kokoro speech generation failed: {exc}") from exc
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Generate an English MP3 voice track for an African AI Story."
+        description="Generate an English WAV voice track locally with Kokoro-82M."
     )
-    parser.add_argument("--text", required=True, help="Exact English dialogue/narration.")
-    parser.add_argument("--output", type=Path, required=True, help="Output MP3 path.")
-    parser.add_argument("--voice", default=os.getenv("ENGLISH_TTS_VOICE", DEFAULT_VOICE))
-    parser.add_argument("--model", default=os.getenv("ENGLISH_TTS_MODEL", DEFAULT_MODEL))
-    parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--text", required=True, help="Exact English narration/dialogue.")
+    parser.add_argument("--output", type=Path, required=True, help="Output WAV path.")
+    parser.add_argument(
+        "--voice", default=os.getenv("ENGLISH_TTS_VOICE", DEFAULT_VOICE),
+        help="Kokoro voice ID (default: af_heart).",
+    )
+    parser.add_argument(
+        "--speed", type=float,
+        default=float(os.getenv("ENGLISH_TTS_SPEED", str(DEFAULT_SPEED))),
+    )
+    parser.add_argument("--model-path", type=Path, help="Optional existing Kokoro ONNX file.")
+    parser.add_argument("--voices-path", type=Path, help="Optional existing Kokoro voice pack.")
+    parser.add_argument("--download-timeout", type=int, default=900)
     return parser.parse_args()
 
 
@@ -112,15 +165,17 @@ def main() -> int:
         result = generate_english_tts(
             args.text,
             args.output,
-            api_key=os.getenv("OPENAI_API_KEY", ""),
             voice=args.voice,
-            model=args.model,
-            base_url=os.getenv("ENGLISH_TTS_BASE_URL", DEFAULT_API_URL),
-            timeout_seconds=args.timeout,
+            speed=args.speed,
+            model_path=args.model_path,
+            voices_path=args.voices_path,
+            download_timeout_seconds=args.download_timeout,
         )
     except (EnglishTtsError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
+
     print(f"ENGLISH_AUDIO_READY={result}", flush=True)
+    print("TTS_ENGINE=Kokoro-82M ONNX (local inference; no paid TTS API)", flush=True)
     print("AI-generated voice: disclose this to viewers/listeners.", flush=True)
     return 0
 
