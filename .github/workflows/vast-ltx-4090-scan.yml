@@ -1,4 +1,4 @@
-name: NEO LTX Distilled 4090 - Vast Read-Only Scan
+name: NEO LTX Broad GPU Market - Vast Read-Only Scan
 on:
   workflow_dispatch:
     inputs:
@@ -8,15 +8,15 @@ on:
         type: number
         default: 0.50
       min_ram_gb:
-        description: Minimum system RAM in GB
+        description: Minimum system RAM in GB (candidate filter)
         required: true
         type: number
-        default: 64
+        default: 32
       min_disk_gb:
-        description: Minimum temporary disk in GB
+        description: Minimum temporary disk in GB (candidate filter)
         required: true
         type: number
-        default: 140
+        default: 80
 permissions:
   contents: read
 concurrency:
