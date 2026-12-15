@@ -1,0 +1,38 @@
+name: English TTS to MuseTalk pipeline tests
+on:
+  push:
+    branches: [hunyuan-t2v-16gb]
+    paths:
+      - 'scripts/english_story_pipeline.py'
+      - 'scripts/english_story_audio.py'
+      - 'scripts/african_story_audio.py'
+      - 'tests/test_english_story_pipeline.py'
+      - '.github/workflows/english-pipeline-tests.yml'
+  pull_request:
+    branches: [hunyuan-t2v-16gb]
+    paths:
+      - 'scripts/english_story_pipeline.py'
+      - 'scripts/english_story_audio.py'
+      - 'scripts/african_story_audio.py'
+      - 'tests/test_english_story_pipeline.py'
+      - '.github/workflows/english-pipeline-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: hunyuan-t2v-16gb
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install small orchestration dependency
+        run: python -m pip install requests
+      - name: Compile English pipeline
+        run: python -m py_compile scripts/english_story_pipeline.py
+      - name: Run offline integration tests (no GPU / no TTS API)
+        run: python -m unittest discover -s tests -p 'test_english_story_pipeline.py' -v
