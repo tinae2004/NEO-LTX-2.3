@@ -31,10 +31,9 @@ Set the key in the environment, then run:
       --voice marin \
       --output english_story_sample.mp3
 
-The provider, model, voice, and request timeout are configurable through
-`ENGLISH_TTS_BASE_URL` (future provider adapter work), `ENGLISH_TTS_MODEL`,
-`ENGLISH_TTS_VOICE`, and command-line arguments. The current script uses
-the OpenAI Speech API URL and model defaults.
+The provider endpoint, model, voice, and timeout can be configured through
+`ENGLISH_TTS_BASE_URL`, `ENGLISH_TTS_MODEL`, `ENGLISH_TTS_VOICE`, and
+the `--timeout` argument.
 
 ## Provider lifecycle warning
 
