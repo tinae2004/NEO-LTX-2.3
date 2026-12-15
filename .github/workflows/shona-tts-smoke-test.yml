@@ -1,0 +1,98 @@
+name: Shona TTS smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      dialogue:
+        description: "Short Shona line to synthesize (keep it under 160 characters)"
+        required: true
+        type: string
+        default: "Mhoroi, makadii henyu?"
+      voice:
+        description: "Shona voice"
+        required: true
+        type: choice
+        options:
+          - rufaro
+          - kunashe
+          - vimbai
+          - tanyaradzwa
+          - simbarashe
+        default: rufaro
+
+permissions:
+  contents: read
+
+jobs:
+  shona-tts:
+    name: Generate a short Shona WAV (no GPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SHONA_API_KEY: ${{ secrets.SHONA_API_KEY }}
+      SHONA_TTS_VOICE: ${{ inputs.voice }}
+      SHONA_TEXT: ${{ inputs.dialogue }}
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install the small TTS dependency
+        run: python -m pip install --disable-pip-version-check requests
+
+      - name: Check API secret and keep the test short
+        shell: bash
+        run: |
+          if [[ -z "${SHONA_API_KEY:-}" ]]; then
+            echo "::error::Add SHONA_API_KEY under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          python - <<'PY'
+          import os
+          text = os.environ.get("SHONA_TEXT", "").strip()
+          if not text:
+              raise SystemExit("Dialogue cannot be empty.")
+          if len(text) > 160:
+              raise SystemExit("Keep the test dialogue to 160 characters or fewer to control usage.")
+          print(f"Ready to test {len(text)} TTS characters with voice {os.environ['SHONA_TTS_VOICE']}.")
+          PY
+
+      - name: Generate Shona WAV
+        run: |
+          python scripts/african_story_audio.py \
+            --text "$SHONA_TEXT" \
+            --voice "$SHONA_TTS_VOICE" \
+            --output "$RUNNER_TEMP/shona_test.wav" \
+            --timeout 180
+
+      - name: Verify WAV file
+        run: |
+          python - <<'PY'
+          import os, wave
+          path = os.path.join(os.environ["RUNNER_TEMP"], "shona_test.wav")
+          if not os.path.isfile(path) or os.path.getsize(path) <= 44:
+              raise SystemExit("TTS did not produce a valid non-empty WAV file.")
+          with wave.open(path, "rb") as audio:
+              print(f"WAV verified: {audio.getnframes() / audio.getframerate():.2f} seconds")
+          PY
+
+      - name: Upload generated Shona audio
+        uses: actions/upload-artifact@v4
+        with:
+          name: shona-tts-smoke-test
+          path: ${{ runner.temp }}/shona_test.wav
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Add result to workflow summary
+        run: |
+          echo "## Shona TTS smoke test" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Voice: $SHONA_TTS_VOICE" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Result: WAV generated and verified." >> "$GITHUB_STEP_SUMMARY"
+          echo "- GPU: not used." >> "$GITHUB_STEP_SUMMARY"
