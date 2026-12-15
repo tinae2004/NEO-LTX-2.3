@@ -53,13 +53,14 @@ jobs:
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ENGLISH_TTS_VOICE: ${{ inputs.voice }}
+          DIALOGUE: ${{ inputs.dialogue }}
         run: |
           if [ -z "$OPENAI_API_KEY" ]; then
             echo "::error::Add OPENAI_API_KEY under repository Settings > Secrets and variables > Actions."
             exit 1
           fi
           python scripts/english_story_audio.py \
-            --text "${{ inputs.dialogue }}" \
+            --text "$DIALOGUE" \
             --voice "$ENGLISH_TTS_VOICE" \
             --output artifacts/english_story_sample.mp3
 
