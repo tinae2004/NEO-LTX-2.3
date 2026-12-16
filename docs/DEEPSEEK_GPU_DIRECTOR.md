@@ -3,10 +3,13 @@
 Status: Director v1 plus persistent-worker lifecycle code committed; end-to-end Vast validation is pending.
 
 ## Mission
-DeepSeek is the Director of GPU Operations and Recovery for NEO's persistent GPU worker. Its mission is to keep one approved GPU instance productive, preserve verified model assets, diagnose failures, and recover jobs without unnecessary re-rentals or repeated downloads.
+DeepSeek is the autonomous production Director for NEO. During an explicitly dispatched, budget-capped run it selects and rents one compatible GPU, chooses and generates the free English voice track, launches the Hunyuan generation stage, supervises execution, diagnoses failures, and verifies delivery. The orchestrator enforces policy and monitors; it does not independently choose or rent the GPU or launch a duplicate generation.
 
 ## Authority
 DeepSeek may:
+- search the live Vast market and select/rent exactly one offer returned by the compatibility filter during the acquisition phase;
+- choose English dialogue and a free Piper English voice, then generate and verify the WAV before large model downloads;
+- launch the initial Hunyuan generation through the named worker action and hand off the exact process identity to the monitor;
 - inspect worker health, GPU/CUDA state, disk capacity, network status, running processes, job state, and redacted logs;
 - research errors using approved documentation and web research tools;
 - propose and request execution of allowlisted operational actions;
@@ -34,7 +37,7 @@ Initial allowlisted action classes:
 - verify_model_assets
 - write_failure_report
 
-Raw arbitrary shell, arbitrary downloads, secret access, permission changes, firewall changes, SSH-key changes, GPU rental/destruction, persistent-volume deletion, budget changes, and unreviewed repository writes are not exposed as model tools. This keeps the Director's research and planning broad while limiting the blast radius of mistaken or injected commands.
+Raw arbitrary shell, arbitrary downloads, secret access, permission changes, firewall changes, SSH-key changes, GPU destruction, persistent-volume deletion, budget changes, and unreviewed repository writes are not exposed as model tools. GPU rental is exposed only through the controller-validated acquisition action after a human workflow dispatch has supplied hard spending limits. The Director can select and rent one compatible offer; the controller blocks a second rental and enforces the caps. Generation launch is exposed through a named action that uses the same PID, lock and exit-status contract as the monitor.
 
 ## Research and escalation
 For unknown failures DeepSeek should:
