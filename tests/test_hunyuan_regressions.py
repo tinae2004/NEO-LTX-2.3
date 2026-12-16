@@ -174,7 +174,7 @@ class HunyuanRegressionTests(unittest.TestCase):
     def test_director_recovery_is_attempted_before_final_gpu_cleanup(self):
         self.assertLess(RUNNER.index("NEO_DIRECTOR_TAKING_CONTROL"), RUNNER.index("DESTROYING_INSTANCE="))
         self.assertIn("NEO_DIRECTOR_RECOVERY_SUCCESS", RUNNER)
-        self.assertIn("preserve verified model weights", (ROOT / "docs/NEO_MISSION.md").read_text().lower())
+        self.assertIn("never download weights again", (ROOT / "docs/NEO_MISSION.md").read_text().lower())
 
     def test_director_can_retrieve_previous_workflow_history(self):
         agent = (ROOT / "scripts/deepseek_agent.py").read_text()
