@@ -580,18 +580,25 @@ PY"""
         director_env = env.copy()
         director_env["NEO_DIRECTOR_AUDIT"] = str(out/"neo-director-preflight-audit.jsonl")
         print("NEO_DEEPSEEK_PRODUCTION_DIRECTOR_STARTING before_model_download=true", flush=True)
-        advisor = run(director_cmd, env=director_env, capture_output=True,
-                      check=False, timeout=min(180, remaining_seconds("DeepSeek production preflight")))
-        director_text = advisor.stdout or ""
-        (out/"neo-director-preflight-report.md").write_text(
-            director_text or "DeepSeek returned no report. See runner log for API error.",
-            encoding="utf-8"
-        )
-        if advisor.stderr:
-            (out/"neo-director-preflight-stderr.log").write_text(advisor.stderr[-12000:], encoding="utf-8")
-        print("NEO_DEEPSEEK_PREFLIGHT_EXIT="+str(advisor.returncode), flush=True)
-        if director_text:
-            print(director_text[-12000:], flush=True)
+        try:
+            advisor = run(director_cmd, env=director_env, capture_output=True,
+                          check=False, timeout=min(120, remaining_seconds("DeepSeek production preflight")))
+            director_text = advisor.stdout or ""
+            (out/"neo-director-preflight-report.md").write_text(
+                director_text or "DeepSeek returned no report. See runner log for API error.",
+                encoding="utf-8"
+            )
+            if advisor.stderr:
+                (out/"neo-director-preflight-stderr.log").write_text(advisor.stderr[-12000:], encoding="utf-8")
+            print("NEO_DEEPSEEK_PREFLIGHT_EXIT="+str(advisor.returncode), flush=True)
+            if director_text:
+                print(director_text[-12000:], flush=True)
+        except Exception as director_error:
+            (out/"neo-director-preflight-report.md").write_text(
+                f"DeepSeek preflight could not complete: {type(director_error).__name__}: {director_error}\\n",
+                encoding="utf-8"
+            )
+            print(f"NEO_DEEPSEEK_PREFLIGHT_FAILED; orchestrator will continue with bounded Hunyuan run: {type(director_error).__name__}", flush=True)
 
         # Detach the GPU workload from the SSH session. If Actions/SSH briefly
         # disconnects, the remote download keeps running and HF partial files
