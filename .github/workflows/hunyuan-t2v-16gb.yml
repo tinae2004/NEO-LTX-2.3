@@ -1,4 +1,4 @@
-name: NEO Complete Video + Shona Sound - RTX Ti 16GB
+name: NEO Complete Video + Free English Voice - RTX Ti 16GB
 on:
   push:
     branches: [hunyuan-t2v-16gb]
@@ -8,10 +8,10 @@ on:
       - 'scripts/deepseek_agent.py'
       - 'scripts/run_hunyuan_t2v_16gb.sh'
       - 'scripts/hf_download_with_progress.py'
-      - 'scripts/african_story_audio.py'
+      - 'scripts/english_voice.py'
       - 'scripts/finalize_video_audio.py'
       - 'tests/test_hunyuan_regressions.py'
-      - 'tests/test_african_story_audio.py'
+      - 'tests/test_english_voice.py'
       - 'tests/test_finalize_video_audio.py'
       - 'docs/NEO_MISSION.md'
       - 'hunyuan-failure-ledger.json'
@@ -23,15 +23,15 @@ on:
         type: string
         default: "Two photorealistic baboons sitting together in the Zimbabwean bush at golden hour, expressive natural gestures as if having a friendly conversation, cinematic documentary camera, realistic fur and movement, warm sunlight, no captions or text."
       dialogue:
-        description: Shona dialogue for the soundtrack
+        description: English dialogue for the soundtrack
         required: true
         type: string
-        default: "Mangwanani, shamwari. Nhasi tiri kufara pano muZimbabwe."
-      shona_voice:
-        description: Shona Studio voice ID
+        default: "Hey, my friend! Welcome to Zimbabwe. Today is a beautiful day in the bush."
+      english_voice:
+        description: Free Piper English voice
         required: true
         type: string
-        default: "rufaro"
+        default: "en_US-lessac-medium"
       budget_usd:
         description: Hard total GPU rental budget in USD (maximum 1.00)
         required: true
@@ -67,13 +67,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y openssh-client ffmpeg
           python -m pip install --upgrade pip requests
-          python -m pip install vastai
+          python -m pip install vastai piper-tts
       - name: Validate production pipeline code
         run: |
-          python -m py_compile scripts/run_hunyuan_vast.py scripts/deepseek_agent.py scripts/hf_download_with_progress.py scripts/african_story_audio.py scripts/finalize_video_audio.py
+          python -m py_compile scripts/run_hunyuan_vast.py scripts/deepseek_agent.py scripts/hf_download_with_progress.py scripts/english_voice.py scripts/finalize_video_audio.py
           bash -n scripts/run_hunyuan_t2v_16gb.sh
           python -m unittest discover -s tests -p 'test_hunyuan_regressions.py' -v
-          python -m unittest discover -s tests -p 'test_african_story_audio.py' -v
+          python -m unittest discover -s tests -p 'test_english_voice.py' -v
+          python scripts/english_voice.py --text "Hello from NEO. This is the free English voice verification." --output /tmp/neo-piper-smoke.wav
+          test -s /tmp/neo-piper-smoke.wav
+          file /tmp/neo-piper-smoke.wav
           python -m unittest discover -s tests -p 'test_finalize_video_audio.py' -v
       - name: Prepare production dossier and verify required credentials
         if: github.event_name == 'workflow_dispatch'
@@ -81,14 +84,13 @@ jobs:
           VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          SHONA_API_KEY: ${{ secrets.SHONA_API_KEY }}
           NEO_GPU_SSH_PRIVATE_KEY: ${{ secrets.NEO_GPU_SSH_PRIVATE_KEY }}
           VIDEO_PROMPT: ${{ inputs.prompt }}
-          SHONA_DIALOGUE: ${{ inputs.dialogue }}
+          ENGLISH_DIALOGUE: ${{ inputs.dialogue }}
         run: |
           mkdir -p hunyuan-output
           printf 'stage=workflow_started utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
-          for name in VAST_API_KEY HF_TOKEN DEEPSEEK_API_KEY SHONA_API_KEY NEO_GPU_SSH_PRIVATE_KEY; do
+          for name in VAST_API_KEY HF_TOKEN DEEPSEEK_API_KEY NEO_GPU_SSH_PRIVATE_KEY; do
             if [ -z "${!name}" ]; then
               echo "REQUIRED_SECRET_MISSING=$name (value not displayed)"
               exit 1
@@ -98,12 +100,13 @@ jobs:
           import json, os, datetime
           data = {
             "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "objective": "Complete MP4 with HunyuanVideo 1.5 visuals and Shona soundtrack",
+            "objective": "Complete MP4 with HunyuanVideo 1.5 visuals and free English voicetrack",
             "model": "tencent/HunyuanVideo-1.5 480p T2V",
             "gpu_policy": "verified RTX Ti only; 15-17 GiB VRAM; >=64 GiB RAM; >=300 GB disk; >=99% reliability",
             "video_prompt": os.environ["VIDEO_PROMPT"],
-            "shona_dialogue": os.environ["SHONA_DIALOGUE"],
-            "audio_method": "Shona Studio TTS WAV muxed into MP4 as AAC; no lip-sync claim",
+            "english_dialogue": os.environ["ENGLISH_DIALOGUE"],
+            "audio_method": "Offline Piper English TTS WAV; free local synthesis",
+            "lip_sync_method": "MuseTalk candidate; only claim success after actual face-processing and audiovisual verification",
             "limits": {"gpu_budget_usd": 1.0, "max_hourly_usd": 0.20, "max_hours": 1.0}
           }
           with open("hunyuan-output/run-manifest.json", "w", encoding="utf-8") as f:
@@ -111,17 +114,16 @@ jobs:
             f.write("\n")
           PY
           printf 'stage=credentials_verified_and_dossier_saved utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
-      - name: Generate Shona soundtrack before GPU rental
+      - name: Generate free English voice before GPU rental
         if: github.event_name == 'workflow_dispatch'
         env:
-          SHONA_API_KEY: ${{ secrets.SHONA_API_KEY }}
-          SHONA_TTS_VOICE: ${{ inputs.shona_voice }}
-          SHONA_DIALOGUE: ${{ inputs.dialogue }}
+          PIPER_VOICE: ${{ inputs.english_voice }}
+          ENGLISH_DIALOGUE: ${{ inputs.dialogue }}
         run: |
           set -euo pipefail
-          python scripts/african_story_audio.py --text "$SHONA_DIALOGUE" --output hunyuan-output/dialogue.wav
+          python scripts/english_voice.py --text "$ENGLISH_DIALOGUE" --voice "$PIPER_VOICE" --output hunyuan-output/dialogue.wav
           test -s hunyuan-output/dialogue.wav
-          printf 'stage=shona_audio_generated bytes=%s utc=%s\n' "$(stat -c %s hunyuan-output/dialogue.wav)" "$(date -u +%FT%TZ)" >> stage-history.log
+          printf 'stage=free_english_audio_generated bytes=%s utc=%s\n' "$(stat -c %s hunyuan-output/dialogue.wav)" "$(date -u +%FT%TZ)" >> stage-history.log
       - name: Validate rental limits before provisioning
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -160,7 +162,7 @@ jobs:
             --max-hourly-usd "$HOURLY" \
             --max-hours "$HOURS" 2>&1 | tee hunyuan-output/runner.log
           printf 'stage=hunyuan_video_generated utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
-      - name: Assemble and verify complete MP4 with Shona sound
+      - name: Assemble and verify complete MP4 with free English voice
         if: success() && github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
@@ -202,7 +204,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: neo-complete-video-with-shona-audio
+          name: neo-complete-video-with-free-english-audio
           path: |
             hunyuan-output/
             stage-history.log
