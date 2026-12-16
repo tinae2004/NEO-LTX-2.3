@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 def generate(text: str, output: Path, voice: str = "en_US-lessac-medium") -> Path:
@@ -17,7 +18,19 @@ def generate(text: str, output: Path, voice: str = "en_US-lessac-medium") -> Pat
         raise RuntimeError("Piper CLI is missing; install piper-tts before voice generation.")
     output = output.expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    command = [cli, "--model", voice, "--output_file", str(output), "--", clean]
+    voice_dir = output.parent / "piper-voices"
+    voice_dir.mkdir(parents=True, exist_ok=True)
+    model_path = voice_dir / f"{voice}.onnx"
+    config_path = voice_dir / f"{voice}.onnx.json"
+    if not model_path.is_file() or not config_path.is_file():
+        subprocess.run(
+            [sys.executable, "-m", "piper.download_voices", voice, "--data-dir", str(voice_dir)],
+            check=True, timeout=300, capture_output=True, text=True,
+        )
+    if not model_path.is_file() or not config_path.is_file():
+        raise RuntimeError(f"Piper voice download incomplete: {model_path} and {config_path} are required.")
+    command = [cli, "--model", voice, "--data-dir", str(voice_dir),
+               "--output_file", str(output), "--", clean]
     subprocess.run(command, check=True, timeout=300, capture_output=True, text=True)
     if not output.is_file() or output.stat().st_size < 44:
         raise RuntimeError("Piper did not produce a valid WAV file.")
