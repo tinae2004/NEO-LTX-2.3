@@ -316,7 +316,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
         system += (
             "\\n\\nFINAL REVIEW PHASE: The GPU work and media assembly have finished. Review the supplied run manifest, "
             "stage history, ffprobe validation and captured logs. Do not call any GPU action and do not claim lip-sync: "
-            "the current delivery contains a Shona TTS soundtrack muxed to the video. State whether both media streams "
+            "the current delivery contains a free English Piper TTS soundtrack muxed to the video. State whether both media streams "
             "are verified, list any failed or missing stages, preserve evidence, and provide the next NEO handoff."
         )
     messages: list[dict[str, Any]] = [
