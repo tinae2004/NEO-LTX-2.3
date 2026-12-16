@@ -126,7 +126,7 @@ class HunyuanRegressionTests(unittest.TestCase):
                 self.assertIn(guard, test_names, f"Missing regression guard {guard} for run {item['run']}")
 
     def test_searches_broad_market_before_local_filtering(self):
-        search_block = RUNNER.split("    def find_candidates():", 1)[1].split("    candidates=find_candidates()", 1)[0]
+        search_block = RUNNER.split("    def find_candidates():", 1)[1].split("    worker_state_record", 1)[0]
         self.assertIn('"limit":1000', search_block)
         self.assertIn('"rentable":{"eq":True}', search_block)
         self.assertIn('"verified":{"eq":True}', search_block)
@@ -153,11 +153,24 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("inet_down", RUNNER)
         self.assertIn("dlperf", RUNNER)
 
-    def test_retry_requeries_broad_market_after_blacklist(self):
-        self.assertIn("candidates=find_candidates()", RUNNER)
-        self.assertIn("if refresh_round:", RUNNER)
-        self.assertIn("is_blacklisted(o)", RUNNER)
-        self.assertIn("transient_failed_offers", RUNNER)
+    def test_deepseek_owns_market_search_and_no_runner_rental_fallback(self):
+        self.assertIn('"--phase", "acquire"', RUNNER)
+        self.assertIn("NEO_DEEPSEEK_GPU_ACQUISITION_STARTING", RUNNER)
+        self.assertIn("GPU_RENTAL_DECISION_OWNER=DeepSeek Director", RUNNER)
+        self.assertIn("No orchestrator fallback rental will occur", RUNNER)
+        self.assertNotIn('api("PUT",f"/asks/', RUNNER)
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        self.assertIn("vast_search_offers", agent)
+        self.assertIn("vast_rent_selected_offer", agent)
+
+    def test_deepseek_owns_english_voice_generation_before_rental(self):
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        self.assertIn("generate_english_voice", agent)
+        self.assertIn("AUDIO_READY", agent)
+        self.assertIn("Generate and verify the English voice track before GPU rental", agent)
+        self.assertIn("NEO_AUDIO_OUTPUT_PATH", RUNNER)
+        self.assertIn("DeepSeek did not generate and verify the required free English voice track", RUNNER)
+        self.assertNotIn("Generate free English voice before GPU rental", WORKFLOW)
 
     def test_ledger_preserves_the_current_failure_and_policy(self):
         self.assertEqual(LEDGER["last_reviewed_run"], 92)
@@ -181,6 +194,9 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("gpu_health", agent)
         self.assertIn("gpu_run_regression_tests", agent)
         self.assertIn("gpu_resume_generation", agent)
+        self.assertIn("vast_search_offers", agent)
+        self.assertIn("vast_rent_selected_offer", agent)
+        self.assertIn("generate_english_voice", agent)
 
     def test_director_actions_are_audited_and_no_arbitrary_shell_tool_exists(self):
         agent = (ROOT / "scripts/deepseek_agent.py").read_text()
