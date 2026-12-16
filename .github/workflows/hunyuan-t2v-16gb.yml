@@ -26,7 +26,7 @@ on:
         description: English dialogue for the soundtrack
         required: true
         type: string
-        default: "Mangwanani, shamwari. Nhasi tiri kufara pano muZimbabwe."
+        default: "Hey, my friend! Welcome to Zimbabwe. Today is a beautiful day in the bush."
       english_voice:
         description: Free Piper English voice
         required: true
@@ -81,13 +81,13 @@ jobs:
           VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-                    NEO_GPU_SSH_PRIVATE_KEY: ${{ secrets.NEO_GPU_SSH_PRIVATE_KEY }}
+          NEO_GPU_SSH_PRIVATE_KEY: ${{ secrets.NEO_GPU_SSH_PRIVATE_KEY }}
           VIDEO_PROMPT: ${{ inputs.prompt }}
           ENGLISH_DIALOGUE: ${{ inputs.dialogue }}
         run: |
           mkdir -p hunyuan-output
           printf 'stage=workflow_started utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
-          for name in VAST_API_KEY HF_TOKEN DEEPSEEK_API_KEY  NEO_GPU_SSH_PRIVATE_KEY; do
+          for name in VAST_API_KEY HF_TOKEN DEEPSEEK_API_KEY NEO_GPU_SSH_PRIVATE_KEY; do
             if [ -z "${!name}" ]; then
               echo "REQUIRED_SECRET_MISSING=$name (value not displayed)"
               exit 1
@@ -103,6 +103,7 @@ jobs:
             "video_prompt": os.environ["VIDEO_PROMPT"],
             "english_dialogue": os.environ["ENGLISH_DIALOGUE"],
             "audio_method": "Offline Piper English TTS WAV; free local synthesis",
+            "lip_sync_method": "MuseTalk candidate; only claim success after actual face-processing and audiovisual verification",
             "limits": {"gpu_budget_usd": 1.0, "max_hourly_usd": 0.20, "max_hours": 1.0}
           }
           with open("hunyuan-output/run-manifest.json", "w", encoding="utf-8") as f:
@@ -113,7 +114,7 @@ jobs:
       - name: Generate free English voice before GPU rental
         if: github.event_name == 'workflow_dispatch'
         env:
-                    PIPER_VOICE: ${{ inputs.english_voice }}
+          PIPER_VOICE: ${{ inputs.english_voice }}
           ENGLISH_DIALOGUE: ${{ inputs.dialogue }}
         run: |
           set -euo pipefail
