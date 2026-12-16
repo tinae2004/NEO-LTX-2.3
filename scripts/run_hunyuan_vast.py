@@ -754,7 +754,18 @@ PY"""
                 remote_tail = (remote_log.stdout or "")[-16000:]
                 if remote_tail:
                     failure += "\nREMOTE_GPU_LOG_TAIL:\n" + remote_tail
-                    print("REMOTE_GPU_LOG_TAIL_CAPTURED", flush=True)
+                    (out/"remote-generation-failure.log").write_text(remote_tail, encoding="utf-8")
+                    print("REMOTE_GPU_LOG_TAIL_CAPTURED_AND_ARCHIVED", flush=True)
+                try:
+                    inventory_cmd = "find /workspace/neo-data/models/hunyuanvideo15/ckpts -type f -printf '%s %p\\n' 2>/dev/null | sort"
+                    inventory = run(list(ssh_base)+["bash -lc "+shlex.quote(inventory_cmd)],env=env,
+                                    capture_output=True,check=False,timeout=25)
+                    (out/"model-assets-failure-manifest.txt").write_text(inventory.stdout or "",encoding="utf-8")
+                except Exception as inventory_error:
+                    (out/"model-assets-archive-warning.txt").write_text(
+                        f"Could not inventory retained model assets: {type(inventory_error).__name__}: {inventory_error}\\n",
+                        encoding="utf-8"
+                    )
             except Exception as log_error:
                 failure += f"\nREMOTE_GPU_LOG_CAPTURE_FAILED: {type(log_error).__name__}: {log_error}"
         if isinstance(exc, subprocess.TimeoutExpired):
