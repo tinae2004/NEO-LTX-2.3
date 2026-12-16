@@ -23,10 +23,10 @@ on:
         type: number
         default: 1.00
       max_hourly_usd:
-        description: Maximum RTX Ti hourly price in USD (maximum 0.20)
+        description: Maximum RTX Ti hourly price in USD (maximum 0.15)
         required: true
         type: number
-        default: 0.20
+        default: 0.15
       max_hours:
         description: Maximum rental duration in hours (maximum 1.0)
         required: true
@@ -92,7 +92,7 @@ jobs:
             "english_dialogue": os.environ["ENGLISH_DIALOGUE"],
             "audio_method": "Offline Piper English TTS WAV; free local synthesis",
             "lip_sync_method": "MuseTalk candidate; only claim success after actual face-processing and audiovisual verification",
-            "limits": {"gpu_budget_usd": 1.0, "max_hourly_usd": 0.20, "max_hours": 1.0}
+            "limits": {"gpu_budget_usd": 1.0, "max_hourly_usd": 0.15, "max_hours": 1.0}
           }
           with open("hunyuan-output/run-manifest.json", "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
@@ -103,14 +103,14 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         env:
           BUDGET: ${{ inputs.budget_usd || '1.00' }}
-          HOURLY: ${{ inputs.max_hourly_usd || '0.20' }}
+          HOURLY: ${{ inputs.max_hourly_usd || '0.15' }}
           HOURS: ${{ inputs.max_hours || '1.0' }}
         run: |
           python - <<'PY'
           import os
           b=float(os.environ["BUDGET"]); h=float(os.environ["HOURLY"]); t=float(os.environ["HOURS"])
           assert 0 < b <= 1.0, "GPU rental budget must be <= $1.00"
-          assert 0 < h <= 0.20, "RTX Ti hourly cap must be <= $0.20"
+          assert 0 < h <= 0.15, "RTX Ti hourly cap must be <= $0.20"
           assert 0.25 <= t <= 1.0, "GPU runtime must be 0.25-1.0 hours"
           assert h*t*1.25 <= b, "Budget must cover hourly cap x runtime plus 25% reserve"
           PY
