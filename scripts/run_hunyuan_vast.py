@@ -553,17 +553,26 @@ PY"""
         script = "cd /workspace/neo && chmod +x scripts/run_hunyuan_t2v_16gb.sh && " + "./scripts/run_hunyuan_t2v_16gb.sh " + shlex.quote(a.prompt)
         status_file = f"/tmp/neo-hunyuan-generation-{instance}.exit"
         pid_file = f"/tmp/neo-hunyuan-generation-{instance}.pid"
+        lock_file = f"/tmp/neo-hunyuan-generation-{instance}.lock"
         log_file = "/tmp/neo-hunyuan-generation.log"
+        # Do not use pgrep -af here: the remote bash command itself contains
+        # the script name and can be mistaken for an already-running job.
+        # flock is held by the detached wrapper for its entire lifetime.
+        wrapper = (
+            'exec 9>'+shlex.quote(lock_file)+'; flock -n 9 || { echo HUNYUAN_LOCK_ACQUIRE_FAILED; exit 73; }; '
+            'echo $ > '+shlex.quote(pid_file)+'; '+script+
+            '; rc=$?; printf "%s\\n" "$rc" > '+shlex.quote(status_file)+'; exit "$rc"'
+        )
         launch = (
             ('if [ -f '+shlex.quote(hf_token_file)+' ]; then export HF_TOKEN="$(cat '+shlex.quote(hf_token_file)+')"; rm -f '+shlex.quote(hf_token_file)+'; fi; ' if hf_token else '') +
             'if [ -f '+shlex.quote(status_file)+' ]; then old_rc=$(cat '+shlex.quote(status_file)+'); '
             'if [ "$old_rc" = "0" ]; then echo HUNYUAN_PREVIOUS_RUN_ALREADY_SUCCEEDED; '
             'else echo HUNYUAN_PREVIOUS_RUN_FAILED_EXIT=$old_rc; exit 7; fi; '
-            'elif pgrep -af "[r]un_hunyuan_t2v_16gb.sh" >/dev/null; then echo HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING; '
-            'else rm -f '+shlex.quote(pid_file)+'; '
-            'nohup bash -lc '+shlex.quote(script+'; rc=$?; printf "%s\\n" "$rc" > '+shlex.quote(status_file)+'; exit "$rc"')+
+            'elif flock -n '+shlex.quote(lock_file)+' -c true; then rm -f '+shlex.quote(pid_file)+'; '
+            'nohup bash -lc '+shlex.quote(wrapper)+
             ' > '+shlex.quote(log_file)+' 2>&1 < /dev/null & echo $! > '+shlex.quote(pid_file)+'; '
-            'echo HUNYUAN_DETACHED_PID=$(cat '+shlex.quote(pid_file)+'); fi'
+            'echo HUNYUAN_DETACHED_PID=$(cat '+shlex.quote(pid_file)+'); '
+            'else echo HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING; fi'
         )
         launched=run(ssh_base+["bash -lc "+shlex.quote(launch)],env=env,capture_output=True,
                      timeout=min(45,remaining_seconds("detached GPU job launch")),check=False)
