@@ -53,8 +53,9 @@ def main():
     # is supplied only through the NEO_GPU_SSH_PRIVATE_KEY Actions secret.
     persistent_key = os.environ.get("NEO_GPU_SSH_PRIVATE_KEY", "").strip()
     persistent_mode = bool(persistent_key)
-    if not persistent_mode:
-        raise SystemExit("NEO_GPU_SSH_PRIVATE_KEY is required: refusing an ephemeral worker because this production run must preserve weights and stage state across recovery.")
+    # A persistent key is optional for a brand-new worker: generate an
+    # ephemeral Ed25519 key for this run. If a saved worker already exists,
+    # the guard below still requires the original persistent key before reuse.
     state_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     state_branch = os.environ.get("GITHUB_REF_NAME", "hunyuan-t2v-16gb")
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
