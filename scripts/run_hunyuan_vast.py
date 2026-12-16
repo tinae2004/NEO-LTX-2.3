@@ -798,7 +798,8 @@ PY"""
                 clear_worker_state()
             preserve_instance = False
             return 0
-        print("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; preserving original failure evidence. The current worker will be cleaned up at the approved deadline/exit to prevent unbounded billing.",flush=True)
+        print("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; destroying the failed worker now to stop further GPU billing. Partial local-disk assets will not survive this cleanup.",flush=True)
+        preserve_instance = False
         raise
     finally:
         if instance is not None and not preserve_instance:
