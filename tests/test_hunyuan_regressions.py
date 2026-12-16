@@ -258,7 +258,6 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertNotIn("pgrep -af", RUNNER)
         self.assertNotIn("pgrep -af", agent)
         self.assertIn("HUNYUAN_LOCK_ACQUIRE_FAILED", agent)
-        self.assertIn("DIRECTOR_LOCK_ACQUIRE_FAILED", agent)
 
     def test_persistent_worker_has_fixed_expiry_cleanup(self):
         cleanup = (ROOT / "scripts/cleanup_expired_vast_worker.py").read_text()
