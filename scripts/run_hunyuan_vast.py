@@ -559,7 +559,7 @@ PY"""
         # DeepSeek receives the full production mission and inspects the actual
         # rented RTX Ti worker before the first large model download.
         director_context = {
-            "objective": "Deliver one complete playable MP4 with HunyuanVideo 1.5 visuals and a separately generated Shona soundtrack.",
+            "objective": "Deliver one complete playable MP4 with HunyuanVideo 1.5 visuals and a separately generated free English Piper soundtrack.",
             "video_prompt": a.prompt,
             "selected_gpu": selected.get("gpu_name"),
             "gpu_vram_mb": selected.get("gpu_ram"),
@@ -567,20 +567,20 @@ PY"""
             "instance_id": instance,
             "network_preflight": speed_output[-5000:],
             "model": "tencent/HunyuanVideo-1.5 480p T2V",
-            "audio": "Shona TTS is prepared on the GitHub runner before rental and muxed into the final MP4 after video generation.",
+            "audio": "Free English Piper TTS is prepared on the GitHub runner before rental and muxed into the final MP4 after video generation.",
             "policy": "Same RTX Ti 16GB worker only; do not rent/replace/destroy; do not delete or redownload verified assets; respect approved budget and deadline."
         }
         director_cmd = [
             sys.executable, "scripts/deepseek_agent.py",
             "--phase", "preflight",
-            "--error", "PRODUCTION_MISSION_START: inspect the live worker and direct the complete Hunyuan plus Shona soundtrack job.",
+            "--error", "PRODUCTION_MISSION_START: inspect the live worker and direct the complete Hunyuan plus free English soundtrack job.",
             "--context", json.dumps(director_context, ensure_ascii=False),
             "--mission", "docs/NEO_MISSION.md",
             "--ssh-command-json", json.dumps(ssh_base)
         ]
         director_env = env.copy()
         director_env["NEO_DIRECTOR_AUDIT"] = str(out/"neo-director-preflight-audit.jsonl")
-        print("NEO_DEEPSEEK_PRODUCTION_DIRECTOR_STARTING before_model_download=true", flush=True)
+        print("NEO_DEEPSEEK_PRODUCTION_DIRECTOR_STARTING before_model_download=true live_supervision_enabled=true", flush=True)
         try:
             advisor = run(director_cmd, env=director_env, capture_output=True,
                           check=False, timeout=min(120, remaining_seconds("DeepSeek production preflight")))
@@ -639,6 +639,7 @@ PY"""
         # Track the detached wrapper PID, remote log metadata and actual GPU activity.
         last_remote_log_meta = None
         last_activity_monotonic = time.monotonic()
+        last_director_check = 0.0
         no_progress_limit_seconds = 300
         while True:
             remaining=remaining_seconds("remote dependency installation, model downloads and video generation")
