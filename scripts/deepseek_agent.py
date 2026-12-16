@@ -194,17 +194,28 @@ def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
             for x in blocked_hosts)
     rejected = {k:0 for k in ("gpu","vram","ram","disk","reliability","price","budget","availability","blacklisted")}
     eligible = []
+    rtx_ti_rates = []
+    invalid_rate_examples = []
     for offer in offers:
         name = str(offer.get("gpu_name","")).upper()
-        rate = float(offer.get("dph_total", offer.get("dph",0)) or 0)
+        raw_rate = offer.get("dph_total")
+        rate_field = "dph_total" if raw_rate not in (None, "") else "dph"
+        try:
+            rate = float(raw_rate if rate_field == "dph_total" else (offer.get("dph") or 0))
+        except (TypeError, ValueError):
+            rate = float("nan")
+        if "RTX" in name and "TI" in name:
+            rtx_ti_rates.append({"id":str(offer.get("id","")), "gpu":offer.get("gpu_name"),
+                "rate_field":rate_field, "rate":rate if rate == rate else str(raw_rate),
+                "budget_cost_with_reserve":rate*hours*1.25 if rate == rate else None})
         checks = {
             "gpu": "RTX" in name and "TI" in name,
             "vram": 15*1024 <= float(offer.get("gpu_ram",0) or 0) <= 17*1024,
             "ram": float(offer.get("cpu_ram",0) or 0) >= 64*1024,
             "disk": float(offer.get("disk_space",0) or 0) >= disk,
             "reliability": float(offer.get("reliability",offer.get("reliability2",0)) or 0) >= 0.99,
-            "price": 0 < rate <= hourly,
-            "budget": rate*hours*1.25 <= budget,
+            "price": rate == rate and 0 < rate <= hourly,
+            "budget": rate == rate and rate*hours*1.25 <= budget,
             "availability": bool(offer.get("verified",offer.get("verification")=="verified")) and bool(offer.get("rentable",True)) and not bool(offer.get("rented",False))
         }
         for key_name, passed in checks.items():
@@ -227,8 +238,15 @@ def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
         "hourly_usd":x.get("dph_total",x.get("dph")), "download_score":x.get("dlperf"),
         "network_down":x.get("inet_down"), "location":x.get("geolocation",x.get("location"))
     } for x in eligible[:30]]
+    rtx_ti_finite_rates = [x["rate"] for x in rtx_ti_rates if isinstance(x["rate"], (int,float)) and x["rate"] == x["rate"]]
     return {"offers_returned":len(offers), "eligible_count":len(eligible),
             "rejected_counts":rejected, "compatible_offers":visible,
+            "rtx_ti_price_diagnostics":{"candidate_count":len(rtx_ti_rates),
+                "finite_rate_count":len(rtx_ti_finite_rates),
+                "min_rate":min(rtx_ti_finite_rates) if rtx_ti_finite_rates else None,
+                "max_rate":max(rtx_ti_finite_rates) if rtx_ti_finite_rates else None,
+                "first_12_examples":rtx_ti_rates[:12],
+                "budget_formula":"hourly_rate * approved_hours * 1.25 <= total_budget"},
             "hard_limits":{"hourly_usd":hourly,"total_budget_usd":budget,"hours":hours,
             "minimum_network_MBps":65,"minimum_disk_gb":disk,"GPU":"verified RTX Ti, 15-17 GiB VRAM, >=64 GiB RAM"}}
 
