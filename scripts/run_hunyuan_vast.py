@@ -272,8 +272,9 @@ def main():
         print(f"PERSISTED_WORKER_RECONNECT instance={existing_instance} remaining_seconds={max(0,existing_expiry-time.time()):.0f}", flush=True)
         candidates = []
     else:
-        candidates=find_candidates()
-        if not candidates: raise SystemExit("No verified rentable GPU with 16GB VRAM meets all NEO host, reliability, network and budget limits. No rental made.")
+        # DeepSeek performs the live market search, selects the offer, and rents it
+        # through the controller-validated Vast tools during the acquire phase.
+        candidates=[]
     out=Path(a.output_dir); out.mkdir(parents=True,exist_ok=True)
     temp=Path(tempfile.mkdtemp(prefix="neo-hunyuan-")); instance=None; agent=False
     preserve_instance = False
@@ -297,6 +298,44 @@ def main():
             pub = Path(str(kp)+".pub").read_text().strip()
         if not existing_state:
             run(["vastai","create","ssh-key",pub],env=env)
+        director_rental=None
+        if not existing_state:
+            decision_path=temp/"deepseek-gpu-decision.json"
+            acquire_env=env.copy()
+            acquire_env.update({
+                "NEO_MAX_HOURLY_USD":str(a.max_hourly_usd),
+                "NEO_BUDGET_USD":str(a.budget_usd),
+                "NEO_MAX_HOURS":str(a.max_hours),
+                "NEO_DISK_GB":str(max(a.disk_gb,300)),
+                "NEO_DIRECTOR_GPU_DECISION_PATH":str(decision_path)
+            })
+            acquire_context={
+                "mission":"Select and rent the best verified RTX Ti 16GB GPU for the HunyuanVideo 1.5 production job.",
+                "video_prompt":a.prompt,
+                "hard_limits":{"max_hourly_usd":a.max_hourly_usd,"total_budget_usd":a.budget_usd,
+                    "max_hours":a.max_hours,"minimum_vram_gib":15,"maximum_vram_gib":17,
+                    "minimum_system_ram_gib":64,"minimum_disk_gb":max(a.disk_gb,300),
+                    "minimum_measured_network_MBps":65},
+                "instruction":"Research and compare compatible offers. You own the selection. Rent exactly one using your Vast tools only after selecting it. Do not change architecture or spending limits."
+            }
+            acquire_cmd=[sys.executable,"scripts/deepseek_agent.py","--phase","acquire",
+                "--error","Start the production mission by selecting and renting the best compatible RTX Ti 16GB GPU.",
+                "--context",json.dumps(acquire_context,ensure_ascii=False),
+                "--mission","docs/NEO_MISSION.md"]
+            acquire_env["NEO_DIRECTOR_AUDIT"]=str(Path(a.output_dir)/"neo-director-acquisition-audit.jsonl")
+            print("NEO_DEEPSEEK_GPU_ACQUISITION_STARTING; DeepSeek owns market selection and rental decision.",flush=True)
+            acquire=run(acquire_cmd,env=acquire_env,capture_output=True,check=False,
+                timeout=min(240,remaining_seconds("DeepSeek GPU acquisition")))
+            if acquire.stdout:
+                print(acquire.stdout[-16000:],flush=True)
+            if acquire.stderr:
+                print("DEEPSEEK_ACQUISITION_STDERR="+acquire.stderr[-6000:],flush=True)
+            if acquire.returncode!=0 or not decision_path.is_file():
+                raise RuntimeError("DeepSeek did not complete a confirmed GPU rental. No orchestrator fallback rental will occur.")
+            director_rental=json.loads(decision_path.read_text(encoding="utf-8"))
+            if not director_rental.get("rental_confirmed") or not director_rental.get("instance_id"):
+                raise RuntimeError("DeepSeek GPU acquisition decision is incomplete; rental cannot be assumed.")
+            print("NEO_DEEPSEEK_SELECTED_AND_RENTED_GPU instance="+str(director_rental["instance_id"]),flush=True)
         selected=None; last=None; attempted=set()
         if existing_state:
             instance = int(existing_instance)
@@ -310,8 +349,14 @@ def main():
             if not current or state_status in {"dead","error","exited","deleted","stopped"}:
                 clear_worker_state()
                 raise RuntimeError(f"PERSISTED_WORKER_NOT_REUSABLE status={state_status or 'missing'}; state cleared; operator must dispatch a new rental.")
+        elif director_rental:
+            instance=int(director_rental["instance_id"])
+            selected=director_rental["offer"]
+            print("GPU_RENTAL_DECISION_OWNER=DeepSeek Director",flush=True)
         else:
-            # Vast offers are ephemeral: refresh the market when an ask disappears.
+            raise RuntimeError("No existing worker and no confirmed DeepSeek rental decision; refusing orchestrator fallback.")
+        if False:
+            # Legacy market rental loop intentionally disabled: DeepSeek owns rental.
             for refresh_round in range(5):
                 if refresh_round:
                     print(f"REFRESHING_VAST_OFFERS round={refresh_round+1}/5",flush=True)
