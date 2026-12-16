@@ -262,7 +262,7 @@ def vast_rent_selected_offer(args: dict[str, Any]) -> dict[str, Any]:
     decision = {"instance_id":int(instance),"offer":offer,"hourly_usd":rate,
         "approved_budget_usd":budget,"approved_hours":hours,"selected_by":"DeepSeek Director","rental_confirmed":True}
     try:
-        Path(target).write_text(json.dumps(decision,indent=2,default=str)+"\\n",encoding="utf-8")
+        Path(target).write_text(json.dumps(decision,indent=2,default=str)+"\n",encoding="utf-8")
     except Exception as save_error:
         try:
             requests.delete(VAST_API+f"/instances/{int(instance)}/",
