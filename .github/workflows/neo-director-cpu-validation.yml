@@ -1,0 +1,42 @@
+name: NEO DeepSeek Director CPU Validation
+
+on:
+  push:
+    branches: [hunyuan-t2v-16gb]
+    paths:
+      - 'scripts/deepseek_agent.py'
+      - 'scripts/run_hunyuan_vast.py'
+      - 'scripts/english_voice.py'
+      - 'scripts/finalize_video_audio.py'
+      - 'scripts/run_hunyuan_t2v_16gb.sh'
+      - 'tests/test_hunyuan_regressions.py'
+      - 'tests/test_english_voice.py'
+      - 'tests/test_finalize_video_audio.py'
+      - '.github/workflows/neo-director-cpu-validation.yml'
+      - 'docs/NEO_MISSION.md'
+      - 'docs/DEEPSEEK_GPU_DIRECTOR.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: hunyuan-t2v-16gb
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile all production Python
+        run: |
+          python -m py_compile scripts/run_hunyuan_vast.py scripts/deepseek_agent.py scripts/english_voice.py scripts/finalize_video_audio.py
+          bash -n scripts/run_hunyuan_t2v_16gb.sh
+      - name: Run CPU-only regression suite
+        run: |
+          python -m unittest discover -s tests -p 'test_hunyuan_regressions.py' -v
+          python -m unittest discover -s tests -p 'test_english_voice.py' -v
+          python -m unittest discover -s tests -p 'test_finalize_video_audio.py' -v
