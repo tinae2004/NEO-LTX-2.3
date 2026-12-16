@@ -882,12 +882,8 @@ PY"""
                 clear_worker_state()
             preserve_instance = False
             return 0
-        if persistent_mode and instance is not None:
-            preserve_instance = True
-            print("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; preserving the same RTX Ti worker, verified weights, partial downloads and logs until its original fixed expiry. Re-dispatch may resume on this worker; no replacement GPU is rented.",flush=True)
-        else:
-            preserve_instance = False
-            print("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; no persistent worker credentials are available, so the worker will be destroyed to prevent unbounded billing.",flush=True)
+        preserve_instance = False
+        print("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; archiving run evidence and destroying the failed worker to prevent idle GPU billing. No replacement GPU is rented automatically.",flush=True)
         raise
     finally:
         if instance is not None and not preserve_instance:
