@@ -169,6 +169,35 @@ jobs:
             --audio hunyuan-output/dialogue.wav \
             --output hunyuan-output/neo_final_with_sound.mp4
           printf 'stage=final_mp4_video_audio_verified utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
+      - name: DeepSeek reviews final delivery and records the handoff
+        if: always() && github.event_name == 'workflow_dispatch' && hashFiles('hunyuan-output/neo_final_with_sound.validation.json') != ''
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python - <<'PY' > /tmp/neo-final-review-context.json
+          import json, pathlib
+          root = pathlib.Path("hunyuan-output")
+          def load(name):
+            p = root / name
+            return json.loads(p.read_text()) if p.exists() else {"missing": name}
+          print(json.dumps({
+            "run_manifest": load("run-manifest.json"),
+            "media_validation": load("neo_final_with_sound.validation.json"),
+            "stage_history": pathlib.Path("stage-history.log").read_text() if pathlib.Path("stage-history.log").exists() else "missing",
+            "runner_log_tail": (root/"runner.log").read_text(errors="replace")[-5000:] if (root/"runner.log").exists() else "missing",
+            "remote_log_tail": (root/"remote-generation.log").read_text(errors="replace")[-5000:] if (root/"remote-generation.log").exists() else "missing"
+          }, ensure_ascii=False))
+          PY
+          python scripts/deepseek_agent.py \
+            --phase final_review \
+            --error "Review the completed NEO video delivery and issue the final handoff." \
+            --context "$(cat /tmp/neo-final-review-context.json)" \
+            --mission docs/NEO_MISSION.md \
+            > hunyuan-output/neo-director-final-report.md \
+            2> hunyuan-output/neo-director-final-stderr.log || true
+          printf 'stage=deepseek_final_delivery_review_completed utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
       - name: Upload final video, audio, logs and stage history
         if: always()
         uses: actions/upload-artifact@v4
