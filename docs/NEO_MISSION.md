@@ -38,10 +38,12 @@ The immediate engineering objective is to make one approved GPU worker persisten
 4. Verify network throughput before large model downloads.
 5. Download model assets once, verify checksums/size, and preserve complete and resumable partial files.
 6. Run preflight, tests, and a bounded generation.
-7. Preserve the worker, weights, logs, and checkpoints after ordinary failures.
-8. Diagnose and recover on the same worker whenever technically sensible.
-9. Transfer the finished output and report actual provider cost/balance telemetry.
-10. Destroy the instance only after success, explicit operator instruction, or a separately defined hard-expiry/emergency policy.
+7. Persist the Vast instance identity between workflow runs using a non-secret state record; keep the SSH private key only in the GitHub Actions secret `NEO_GPU_SSH_PRIVATE_KEY`.
+8. Preserve the worker, verified weights, partial downloads, logs, and checkpoints after ordinary failures.
+9. Reconnect to the same worker on a later dispatch, and never launch a duplicate generation if the detached process is already running or has already succeeded.
+10. Diagnose and recover on the same worker whenever technically sensible; verify existing model assets before any download stage.
+11. Transfer the finished output and report actual provider cost/balance telemetry.
+12. Destroy the instance after success, explicit operator instruction, or the original fixed expiry. A scheduled cleanup workflow checks expiry every five minutes and verifies termination before clearing state.
 
 A genuinely unusable host (for example, measured network below the strict configured threshold) should be retained for diagnosis and paused for an operator decision; do not silently rent another host or destroy the current one.
 
