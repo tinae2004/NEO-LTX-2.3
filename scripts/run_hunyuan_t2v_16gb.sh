@@ -73,31 +73,6 @@ if sys.version_info < (3, 10):
 print("Python:", sys.version.split()[0])
 PY
 
-# Download model checkpoints immediately after the Vast host network-speed
-# gate. Do not install/update hf-xet or install Hunyuan's large dependencies
-# before the main 480p T2V weights are safely on the GPU disk.
-echo "[1/7] DOWNLOADING HUNYUAN 1.5 480P T2V + VAE WEIGHTS FIRST..."
-export HF_HUB_DISABLE_XET=1
-if ! "$PYTHON_BIN" -c 'import requests; from huggingface_hub import HfApi' >/dev/null 2>&1; then
-  echo "Installing only the small Hugging Face download client (no Xet engine)..."
-  "$PYTHON_BIN" -m pip install --progress-bar on requests huggingface_hub
-fi
-T2V_WEIGHT="$MODEL_DIR/transformer/480p_t2v/diffusion_pytorch_model.safetensors"
-VAE_WEIGHT="$MODEL_DIR/vae/diffusion_pytorch_model.safetensors"
-if [[ ! -s "$T2V_WEIGHT" || ! -s "$VAE_WEIGHT" || ! -f "$MODEL_DIR/transformer/480p_t2v/config.json" ]]; then
-  "$PYTHON_BIN" "$SCRIPT_DIR/hf_download_with_progress.py" tencent/HunyuanVideo-1.5 "$MODEL_DIR" \
-    --max-workers 4 \
-    --allow config.json model_index.json 'scheduler/**' 'transformer/480p_t2v/**' 'vae/**'
-  test -s "$T2V_WEIGHT" || { echo "ERROR: 480p T2V transformer checkpoint is missing/empty."; exit 1; }
-  test -s "$VAE_WEIGHT" || { echo "ERROR: Hunyuan VAE checkpoint is missing/empty."; exit 1; }
-  test -f "$MODEL_DIR/transformer/480p_t2v/config.json" || { echo "ERROR: 480p T2V transformer config is missing."; exit 1; }
-  touch "$MODEL_DIR/.neo_hunyuan_base_downloaded"
-  echo "HUNYUAN_480P_T2V_BASE_ASSETS_VERIFIED"
-else
-  echo "Hunyuan 480p T2V transformer and VAE already exist; skipping download."
-fi
-
-
 # Reuse the CUDA-enabled PyTorch stack baked into the Vast PyTorch image
 # when it is already compatible; fall back to the upstream requirements only
 # when the base image does not provide a usable CUDA stack.
@@ -144,6 +119,44 @@ except Exception as exc:
     sys.exit(1)
 PY
 
+
+# Preflight every model source before transferring any multi-GB checkpoint.
+# This stage uses metadata requests only; it does not download model weights.
+echo "[0/8] PREFLIGHTING ALL MODEL REPOSITORIES BEFORE LARGE DOWNLOADS..."
+export HF_HUB_DISABLE_XET=1
+if ! "$SYSTEM_PYTHON" -c 'import requests; from huggingface_hub import HfApi' >/dev/null 2>&1; then
+  "$SYSTEM_PYTHON" -m pip install --progress-bar on requests huggingface_hub
+fi
+"$SYSTEM_PYTHON" - <<'PY'
+import os, sys, requests
+from huggingface_hub import HfApi
+token = os.environ.get("HF_TOKEN", "").strip()
+if not token:
+    raise SystemExit("HF_TOKEN missing; stop before model transfer.")
+api = HfApi(token=token)
+repos = [
+    "tencent/HunyuanVideo-1.5",
+    "Qwen/Qwen2.5-VL-7B-Instruct",
+    "google/byt5-small",
+]
+for repo in repos:
+    info = api.model_info(repo, files_metadata=True)
+    files = info.siblings or []
+    if not files:
+        raise SystemExit(f"MODEL_PREFLIGHT_FAILED repo={repo}: repository returned no files.")
+    print(f"MODEL_PREFLIGHT_OK source=HuggingFace repo={repo} revision={info.sha} files={len(files)}", flush=True)
+url = "https://modelscope.cn/api/v1/models/AI-ModelScope/Glyph-SDXL-v2"
+response = requests.get(url, timeout=25, headers={"User-Agent":"NEO-Hunyuan-Preflight/1.0"})
+if response.status_code != 200:
+    raise SystemExit(f"MODEL_PREFLIGHT_FAILED source=ModelScope repo=AI-ModelScope/Glyph-SDXL-v2 http={response.status_code}; refusing to rent/download.")
+try:
+    payload = response.json()
+except Exception as exc:
+    raise SystemExit(f"MODEL_PREFLIGHT_FAILED ModelScope metadata is not valid JSON: {exc}")
+if payload.get("Code") not in (None, 200, "200") and payload.get("Success") is False:
+    raise SystemExit(f"MODEL_PREFLIGHT_FAILED ModelScope rejected Glyph metadata: {payload}")
+print("MODEL_PREFLIGHT_OK source=ModelScope repo=AI-ModelScope/Glyph-SDXL-v2", flush=True)
+PY
 
 # Only after the base model and VAE are fully downloaded and size-verified
 # do we clone source and prepare the CUDA/runtime dependencies.
@@ -203,6 +216,31 @@ torch.cuda.synchronize()
 print(f"CUDA_STACK_READY torch={torch.__version__} cuda={torch.version.cuda} gpu={torch.cuda.get_device_name(0)} capability={capability}", flush=True)
 PY
 echo "DEPENDENCIES_INSTALL_COMPLETE"
+
+# Download model weights only after source, CUDA and dependency checks have passed.
+echo "[1/8] DOWNLOADING HUNYUAN 1.5 480P T2V + VAE WEIGHTS..."
+export HF_HUB_DISABLE_XET=1
+if ! "$PYTHON_BIN" -c 'import requests; from huggingface_hub import HfApi' >/dev/null 2>&1; then
+  echo "Installing only the small Hugging Face download client (no Xet engine)..."
+  "$PYTHON_BIN" -m pip install --progress-bar on requests huggingface_hub
+fi
+T2V_WEIGHT="$MODEL_DIR/transformer/480p_t2v/diffusion_pytorch_model.safetensors"
+VAE_WEIGHT="$MODEL_DIR/vae/diffusion_pytorch_model.safetensors"
+if [[ ! -s "$T2V_WEIGHT" || ! -s "$VAE_WEIGHT" || ! -f "$MODEL_DIR/transformer/480p_t2v/config.json" ]]; then
+  "$PYTHON_BIN" "$SCRIPT_DIR/hf_download_with_progress.py" tencent/HunyuanVideo-1.5 "$MODEL_DIR" \
+    --max-workers 4 \
+    --allow config.json model_index.json 'scheduler/**' 'transformer/480p_t2v/**' 'vae/**'
+  test -s "$T2V_WEIGHT" || { echo "ERROR: 480p T2V transformer checkpoint is missing/empty."; exit 1; }
+  test -s "$VAE_WEIGHT" || { echo "ERROR: Hunyuan VAE checkpoint is missing/empty."; exit 1; }
+  test -f "$MODEL_DIR/transformer/480p_t2v/config.json" || { echo "ERROR: 480p T2V transformer config is missing."; exit 1; }
+  touch "$MODEL_DIR/.neo_hunyuan_base_downloaded"
+  echo "HUNYUAN_480P_T2V_BASE_ASSETS_VERIFIED"
+else
+  echo "Hunyuan 480p T2V transformer and VAE already exist; skipping download."
+fi
+
+
+
 
 mkdir -p "$MODEL_DIR/text_encoder/llm" "$MODEL_DIR/text_encoder/byt5-small" "$MODEL_DIR/text_encoder/Glyph-SDXL-v2"
 
