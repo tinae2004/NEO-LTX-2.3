@@ -186,6 +186,26 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertLess(RUNNER.index("selected = None"), RUNNER.index("try:\n        env=os.environ.copy()"))
         self.assertIn('"offer_id": (selected or {}).get("id")', RUNNER)
 
+    def test_deepseek_must_finish_its_own_rental_decision_after_finding_eligible_offers(self):
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        self.assertIn("rental_tool_required = True", agent)
+        self.assertIn('"tool_choice": tool_choice', agent)
+        self.assertIn('"name": "vast_rent_selected_offer"', agent)
+        self.assertIn("MAX_RESPONSE_TOKENS = 4096", agent)
+        self.assertIn("DeepSeek returned prose instead of completing its required", agent)
+        self.assertIn("no GPU was rented", agent)
+
+    def test_deepseek_is_the_only_ai_decision_maker_and_runner_is_a_relay(self):
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        mission = (ROOT / "docs/NEO_MISSION.md").read_text()
+        director = (ROOT / "docs/DEEPSEEK_GPU_DIRECTOR.md").read_text()
+        self.assertIn("ONLY AI decision-maker", agent)
+        self.assertIn("non-AI execution", agent)
+        self.assertIn("ONLY AI Director", mission)
+        self.assertIn("non-AI SSH/API execution", mission)
+        self.assertIn("ONLY AI decision-maker", director)
+        self.assertIn("no other AI agent in the worker-control path", director)
+
     def test_deepseek_rental_handoff_path_is_explicit_and_validated(self):
         agent = (ROOT / "scripts/deepseek_agent.py").read_text()
         self.assertIn('target = os.environ.get("NEO_DIRECTOR_GPU_DECISION_PATH", "").strip()', agent)
