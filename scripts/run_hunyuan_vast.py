@@ -40,6 +40,9 @@ def main():
         raise SystemExit("HF_TOKEN secret is missing. Add the Hugging Face read token as repository secret HF_TOKEN before renting a GPU.")
     key=os.environ.get("VAST_API_KEY","").strip()
     if not key: raise SystemExit("VAST_API_KEY secret is missing.")
+    if not os.environ.get("DEEPSEEK_API_KEY", "").strip():
+        raise SystemExit("DEEPSEEK_API_KEY secret is missing; refusing to rent without the NEO Director.")
+
     s=requests.Session(); s.headers.update({"Authorization":f"Bearer {key}","Content-Type":"application/json"})
     def api(method,path,payload=None,timeout=45):
         r=s.request(method,API+path,json=payload,timeout=timeout)
@@ -206,6 +209,7 @@ def main():
             # on the required 16GB VRAM class and system/host constraints, not
             # a hard-coded vendor or model-name shortlist.
             checks={
+                "gpu_family":("RTX" in gpu_name and "TI" in gpu_name),
                 "vram":15*1024 <= gpu_ram <= 17*1024,
                 "system_ram":cpu_ram >= 64*1024,
                 "disk":disk_gb >= max(a.disk_gb,300),
@@ -547,6 +551,44 @@ PY"""
                               timeout=min(30,remaining_seconds("secure Hugging Face token transfer")))
             if token_write.returncode:
                 raise RuntimeError("Could not securely transfer Hugging Face token to GPU.")
+        # DeepSeek receives the full production mission and inspects the actual
+        # rented RTX Ti worker before the first large model download.
+        director_context = {
+            "objective": "Deliver one complete playable MP4 with HunyuanVideo 1.5 visuals and a separately generated Shona soundtrack.",
+            "video_prompt": a.prompt,
+            "selected_gpu": selected.get("gpu_name"),
+            "gpu_vram_mb": selected.get("gpu_ram"),
+            "hourly_usd": selected.get("dph_total", selected.get("dph")),
+            "instance_id": instance,
+            "network_preflight": speed_output[-5000:],
+            "model": "tencent/HunyuanVideo-1.5 480p T2V",
+            "audio": "Shona TTS is prepared on the GitHub runner before rental and muxed into the final MP4 after video generation.",
+            "policy": "Same RTX Ti 16GB worker only; do not rent/replace/destroy; do not delete or redownload verified assets; respect approved budget and deadline."
+        }
+        director_cmd = [
+            sys.executable, "scripts/deepseek_agent.py",
+            "--phase", "preflight",
+            "--error", "PRODUCTION_MISSION_START: inspect the live worker and direct the complete Hunyuan plus Shona soundtrack job.",
+            "--context", json.dumps(director_context, ensure_ascii=False),
+            "--mission", "docs/NEO_MISSION.md",
+            "--ssh-command-json", json.dumps(ssh_base)
+        ]
+        director_env = env.copy()
+        director_env["NEO_DIRECTOR_AUDIT"] = str(out/"neo-director-preflight-audit.jsonl")
+        print("NEO_DEEPSEEK_PRODUCTION_DIRECTOR_STARTING before_model_download=true", flush=True)
+        advisor = run(director_cmd, env=director_env, capture_output=True,
+                      check=False, timeout=min(180, remaining_seconds("DeepSeek production preflight")))
+        director_text = advisor.stdout or ""
+        (out/"neo-director-preflight-report.md").write_text(
+            director_text or "DeepSeek returned no report. See runner log for API error.",
+            encoding="utf-8"
+        )
+        if advisor.stderr:
+            (out/"neo-director-preflight-stderr.log").write_text(advisor.stderr[-12000:], encoding="utf-8")
+        print("NEO_DEEPSEEK_PREFLIGHT_EXIT="+str(advisor.returncode), flush=True)
+        if director_text:
+            print(director_text[-12000:], flush=True)
+
         # Detach the GPU workload from the SSH session. If Actions/SSH briefly
         # disconnects, the remote download keeps running and HF partial files
         # remain resumable on this instance's local disk.
@@ -663,6 +705,28 @@ PY"""
             cp=run(ssh_base+["cat "+shlex.quote(found)],env=env,stdout=f,stderr=subprocess.PIPE,timeout=remaining_seconds("generated video transfer"),check=False)
         if cp.returncode or local.stat().st_size==0: raise RuntimeError("Failed to download generated MP4.")
         print(f"VIDEO_OUTPUT={local} BYTES={local.stat().st_size}",flush=True)
+        # Preserve remote logs and model inventory in the downloadable run artifact.
+        try:
+            with (out/"remote-generation.log").open("wb") as stream:
+                run(ssh_base+["bash -lc "+shlex.quote("cat /tmp/neo-hunyuan-generation.log 2>/dev/null || true")],
+                    env=env, stdout=stream, stderr=subprocess.PIPE, timeout=min(120,remaining_seconds("remote log archival")),check=False)
+            inventory_cmd = "find /workspace/neo-data/models/hunyuanvideo15/ckpts -type f -printf '%s %p\\n' 2>/dev/null | sort"
+            inventory = run(ssh_base+["bash -lc "+shlex.quote(inventory_cmd)],env=env,capture_output=True,
+                            timeout=min(60,remaining_seconds("model inventory archival")),check=False)
+            (out/"model-assets-manifest.txt").write_text(inventory.stdout or "",encoding="utf-8")
+        except Exception as archive_error:
+            (out/"archive-warning.txt").write_text(f"Could not archive all remote logs/assets: {type(archive_error).__name__}: {archive_error}\\n",encoding="utf-8")
+        (out/"run-manifest.json").write_text(json.dumps({
+            "status":"video_generated",
+            "model":"tencent/HunyuanVideo-1.5 480p T2V",
+            "gpu":selected.get("gpu_name"),
+            "instance_id":instance,
+            "hourly_usd":selected.get("dph_total",selected.get("dph")),
+            "prompt":a.prompt,
+            "budget_usd":a.budget_usd,
+            "max_hourly_usd":a.max_hourly_usd,
+            "max_hours":a.max_hours
+        },indent=2,ensure_ascii=False)+"\\n",encoding="utf-8")
         if persistent_mode:
             clear_worker_state()
         preserve_instance = False
