@@ -493,8 +493,8 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                     elif name == "fetch_source":
                         result = fetch_source(args["url"])
                     elif name == "generate_english_voice":
-                        if phase != "acquire":
-                            raise RuntimeError("English voice generation is controlled by DeepSeek during acquisition.")
+                        if phase not in {"acquire", "preflight"}:
+                            raise RuntimeError("English voice generation is available only during acquisition or preflight.")
                         result = generate_english_voice(args)
                     elif name == "vast_search_offers":
                         if phase != "acquire":
