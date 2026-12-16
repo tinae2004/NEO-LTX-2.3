@@ -1,4 +1,4 @@
-name: NEO Hunyuan T2V - 16GB RTX
+name: NEO Hunyuan T2V - 16GB GPU Marketplace
 on:
   push:
     branches: [hunyuan-t2v-16gb]
@@ -83,7 +83,7 @@ jobs:
           assert 0.25 <= t <= 1.0, "Runtime must be 0.25-1.0 hours"
           assert h*t*1.25 <= b, "Budget must cover hourly cap x runtime plus 25% reserve"
           PY
-      - name: Rent budget RTX and generate Hunyuan video
+      - name: Rent best compatible 16GB GPU and generate Hunyuan video
         if: github.event_name == 'workflow_dispatch'
         env:
           VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
