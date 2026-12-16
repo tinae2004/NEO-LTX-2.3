@@ -279,7 +279,7 @@ def main():
                     continue
                 if probe.returncode==0 and "NVIDIA-SMI" in (probe.stdout or ""):
                     return candidate,probe.stdout
-                detail=(probe.stderr or probe.stdout or "SSH not ready").strip().replace("\\n"," ")[:300]
+                detail=(probe.stderr or probe.stdout or "SSH not ready").strip().replace("\n"," ")[:300]
                 stage(f"SSH_ENDPOINT_REJECTED source={source} exit_code={probe.returncode} detail={detail}")
             return None,None
         # Do not trust the Vast status label alone: some hosts remain "loading"
@@ -403,7 +403,7 @@ PY"""
                 transient_failed_offers.add(failed_offer_id)
                 os.environ["NEO_ATTEMPTED_OFFER_IDS"]=",".join(sorted(transient_failed_offers))
             print(f"PRE_DOWNLOAD_SPEED_TEST_TIMEOUT: inconclusive probe; retrying another offer without permanently blacklisting this host. offer_id={failed_offer_id}",flush=True)
-            speed_output += "\\nNETWORK_PROBE_TIMEOUT_RETRY_REQUIRED"
+            speed_output += "\nNETWORK_PROBE_TIMEOUT_RETRY_REQUIRED"
         print(speed_output,flush=True)
         if speed_failed:
             if "NETWORK_PROBE_UNAVAILABLE" in speed_output:
@@ -483,7 +483,7 @@ PY"""
                 continue
             output=poll.stdout or ""
             print(output,flush=True)
-            match=re.search(r"HUNYUAN_EXIT_CODE=(-?\\d+)",output)
+            match=re.search(r"HUNYUAN_EXIT_CODE=(-?\d+)",output)
             if match:
                 rc=int(match.group(1))
                 if rc: raise RuntimeError(f"Hunyuan generation exited with code {rc}")
@@ -507,16 +507,16 @@ PY"""
                 )
                 remote_tail = (remote_log.stdout or "")[-16000:]
                 if remote_tail:
-                    failure += "\\nREMOTE_GPU_LOG_TAIL:\\n" + remote_tail
+                    failure += "\nREMOTE_GPU_LOG_TAIL:\n" + remote_tail
                     print("REMOTE_GPU_LOG_TAIL_CAPTURED", flush=True)
             except Exception as log_error:
-                failure += f"\\nREMOTE_GPU_LOG_CAPTURE_FAILED: {type(log_error).__name__}: {log_error}"
+                failure += f"\nREMOTE_GPU_LOG_CAPTURE_FAILED: {type(log_error).__name__}: {log_error}"
         if isinstance(exc, subprocess.TimeoutExpired):
             for label, value in (("TIMEOUT_STDOUT", exc.stdout), ("TIMEOUT_STDERR", exc.stderr)):
                 if value:
                     if isinstance(value, bytes): value=value.decode("utf-8", errors="replace")
                     print(f"{label}:\\n{value[-12000:]}", file=sys.stderr, flush=True)
-        print("NEO_HUNYUAN_FAILURE\\n"+failure, file=sys.stderr, flush=True)
+        print("NEO_HUNYUAN_FAILURE\n"+failure, file=sys.stderr, flush=True)
         # Keep this exact rented worker alive while the Director inspects and
         # attempts bounded recovery. Never destroy it before diagnosis.
         hf_download_failure = ("SLOW_HF_DOWNLOAD_HOST" in failure or "HF_DOWNLOAD_STALLED" in failure)
@@ -549,9 +549,9 @@ PY"""
             "policy": "Same worker only; preserve weights and partials; never raise budget or deadline. No automatic rental replacement.",
         }
         context = (
-            "NEO RUN DOSSIER (JSON):\\n" + json.dumps(instance_details, sort_keys=True, default=str) +
-            "\\n\\nOrdered failure evidence and traceback:\\n" + failure +
-            "\\n\\nPrevious known failures: see hunyuan-failure-ledger.json. "
+            "NEO RUN DOSSIER (JSON):\n" + json.dumps(instance_details, sort_keys=True, default=str) +
+            "\n\nOrdered failure evidence and traceback:\n" + failure +
+            "\n\nPrevious known failures: see hunyuan-failure-ledger.json. "
             "The Director must inspect worker health, logs and assets before deciding whether recovery is possible."
         )
         recovered_success = False
@@ -600,7 +600,7 @@ PY"""
                            capture_output=True,check=False,timeout=min(35,left))
                 output = poll.stdout or ""
                 print(output[-7000:],flush=True)
-                match = re.search(r"DIRECTOR_EXIT_CODE=(-?\\d+)",output)
+                match = re.search(r"DIRECTOR_EXIT_CODE=(-?\d+)",output)
                 if match:
                     if int(match.group(1)) == 0:
                         found = run(list(ssh_base)+["bash -lc "+shlex.quote(
