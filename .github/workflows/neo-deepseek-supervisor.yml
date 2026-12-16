@@ -82,26 +82,26 @@ jobs:
                   if name.endswith("/"):
                       continue
                   raw = archive.read(name).decode("utf-8", errors="replace")
-                  chunks.append(f"\\n===== {name} =====\\n" + raw[-60000:])
-          logs = "\\n".join(chunks)[-180000:]
-          logs = re.sub(r"(?i)(Bearer\\s+)[A-Za-z0-9._-]+", r"\\1[REDACTED]", logs)
-          logs = re.sub(r"(?i)(api[_-]?key|token|password)(\\s*[:=]\\s*)[^\\s,;]+",
-                        r"\\1\\2[REDACTED]", logs)
+                  chunks.append(f"\n===== {name} =====\n" + raw[-60000:])
+          logs = "\n".join(chunks)[-180000:]
+          logs = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._-]+", r"\1[REDACTED]", logs)
+          logs = re.sub(r"(?i)(api[_-]?key|token|password)(\s*[:=]\s*)[^\s,;]+",
+                        r"\1\2[REDACTED]", logs)
           Path("deepseek-supervisor-report.md").write_text(
-              "# NEO Independent DeepSeek Supervisor\\n\\n"
-              f"- Run: #{run_data.get('run_number')} ({run_id})\\n"
-              f"- Conclusion: {run_data.get('conclusion')}\\n"
-              f"- Event: {run_data.get('event')}\\n"
-              f"- Branch: {run_data.get('head_branch')}\\n"
-              f"- Commit: {run_data.get('head_sha')}\\n"
-              f"- URL: {run_data.get('html_url')}\\n\\n"
-              "## Job and step outcomes\\n\\n"
-              + json.dumps(summary, indent=2) + "\\n\\n## DeepSeek analysis\\n",
+              "# NEO Independent DeepSeek Supervisor\n\n"
+              f"- Run: #{run_data.get('run_number')} ({run_id})\n"
+              f"- Conclusion: {run_data.get('conclusion')}\n"
+              f"- Event: {run_data.get('event')}\n"
+              f"- Branch: {run_data.get('head_branch')}\n"
+              f"- Commit: {run_data.get('head_sha')}\n"
+              f"- URL: {run_data.get('html_url')}\n\n"
+              "## Job and step outcomes\n\n"
+              + json.dumps(summary, indent=2) + "\n\n## DeepSeek analysis\n",
               encoding="utf-8"
           )
           key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
           if not key:
-              report = "\\nDEEPSEEK_API_KEY is missing; supervisor could collect logs but could not consult DeepSeek.\\n"
+              report = "\nDEEPSEEK_API_KEY is missing; supervisor could collect logs but could not consult DeepSeek.\n"
           else:
               mission_path = Path("docs/NEO_MISSION.md")
               director_path = Path("docs/DEEPSEEK_GPU_DIRECTOR.md")
@@ -117,18 +117,18 @@ jobs:
                   "Use the logs and step conclusions as evidence; do not invent missing evidence. "
                   "Give the smallest safe code/workflow fix, exact files and tests required, and a next-step handoff. "
                   "Do NOT execute commands, modify files, rent/destroy/restart GPUs, change budgets, or claim fixes were applied. "
-                  "Never request or reveal secrets. Preserve Hunyuan 16GB architecture and the existing spending guardrails.\\n\\n"
-                  "=== RUN METADATA ===\\n" + json.dumps({
+                  "Never request or reveal secrets. Preserve Hunyuan 16GB architecture and the existing spending guardrails.\n\n"
+                  "=== RUN METADATA ===\n" + json.dumps({
                       "run_id": run_id, "run_number": run_data.get("run_number"),
                       "attempt": run_data.get("run_attempt"), "event": run_data.get("event"),
                       "conclusion": run_data.get("conclusion"), "branch": run_data.get("head_branch"),
                       "sha": run_data.get("head_sha"), "url": run_data.get("html_url"),
                       "jobs": summary,
                   }, indent=2) +
-                  "\\n\\n=== NEO MISSION ===\\n" + mission[:14000] +
-                  "\\n\\n=== DIRECTOR OPERATING CONTRACT ===\\n" + director[:9000] +
-                  "\\n\\n=== FAILURE HISTORY ===\\n" + ledger[:9000] +
-                  "\\n\\n=== COMPLETE AVAILABLE JOB LOGS (tail per job) ===\\n" + logs
+                  "\n\n=== NEO MISSION ===\n" + mission[:14000] +
+                  "\n\n=== DIRECTOR OPERATING CONTRACT ===\n" + director[:9000] +
+                  "\n\n=== FAILURE HISTORY ===\n" + ledger[:9000] +
+                  "\n\n=== COMPLETE AVAILABLE JOB LOGS (tail per job) ===\n" + logs
               )
               response = requests.post(
                   "https://api.deepseek.com/chat/completions",
@@ -144,7 +144,7 @@ jobs:
               response.raise_for_status()
               report = response.json()["choices"][0]["message"].get("content", "DeepSeek returned an empty report.")
           with open("deepseek-supervisor-report.md", "a", encoding="utf-8") as stream:
-              stream.write(report + "\\n")
+              stream.write(report + "\n")
           print(report)
           PY
 
