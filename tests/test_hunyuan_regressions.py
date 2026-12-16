@@ -91,7 +91,7 @@ class HunyuanRegressionTests(unittest.TestCase):
 
     def test_remote_download_survives_ssh_disconnect(self):
         self.assertIn("nohup bash -lc", RUNNER)
-        self.assertIn("HUNYUAN_STILL_RUNNING", RUNNER)
+        self.assertIn("HUNYUAN_PROCESS_STATE=alive", RUNNER)
         self.assertIn("SSH_POLL_DISCONNECTED", RUNNER)
         self.assertIn("SSH_RECONNECT_PENDING", RUNNER)
         self.assertIn("without restarting model download", RUNNER)
