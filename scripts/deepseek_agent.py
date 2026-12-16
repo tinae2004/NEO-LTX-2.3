@@ -313,7 +313,11 @@ def _remote(ssh: list[str], command: str, timeout: int = 90) -> str:
 
 
 def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
-    """Execute only named operational actions; no model-generated shell strings."""
+    """Execute named operational actions through the authenticated worker controller."""
+    instance_id = str(os.environ.get("NEO_GPU_INSTANCE_ID","")).strip()
+    status_file = f"/tmp/neo-hunyuan-generation-{instance_id}.exit"
+    pid_file = f"/tmp/neo-hunyuan-generation-{instance_id}.pid"
+    lock_file = f"/tmp/neo-hunyuan-generation-{instance_id}.lock"
     commands = {
         "gpu_health": (
             "echo '[GPU]'; nvidia-smi; echo '[DISK]'; df -h /workspace/neo-data; "
@@ -326,8 +330,10 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
             45,
         ),
         "gpu_generation_status": (
-            "if [ -f /tmp/neo-hunyuan-director.exit ]; then echo DIRECTOR_EXIT_CODE=$(cat /tmp/neo-hunyuan-director.exit); else echo DIRECTOR_GENERATION_RUNNING; fi; "
-            "tail -n 100 /tmp/neo-hunyuan-director.log 2>/dev/null || true; "
+            "if [ -f " + __import__("shlex").quote(status_file) + " ]; then echo HUNYUAN_EXIT_CODE=$(cat " + __import__("shlex").quote(status_file) + "); "
+            "elif [ -s " + __import__("shlex").quote(pid_file) + " ] && kill -0 $(cat " + __import__("shlex").quote(pid_file) + ") 2>/dev/null; then echo HUNYUAN_PROCESS_STATE=alive; "
+            "else echo HUNYUAN_PROCESS_STATE=dead; fi; "
+            "tail -n 100 /tmp/neo-hunyuan-generation.log 2>/dev/null || true; "
             "find /workspace/neo-data/outputs/hunyuan -maxdepth 1 -type f -name '*.mp4' -printf '%s %p\\n' 2>/dev/null | head -n 10",
             60,
         ),
@@ -352,6 +358,33 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
     if name in commands:
         command, timeout = commands[name]
         return _remote(ssh, command, timeout)
+    if name == "gpu_start_generation":
+        prompt = args.get("prompt")
+        if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>3000:
+            raise ValueError("A non-empty prompt up to 3000 characters is required.")
+        if not instance_id:
+            raise RuntimeError("NEO_GPU_INSTANCE_ID is missing; refusing to start an unbound worker job.")
+        safe_prompt = __import__("shlex").quote(prompt)
+        qlock = __import__("shlex").quote(lock_file)
+        qpid = __import__("shlex").quote(pid_file)
+        qstatus = __import__("shlex").quote(status_file)
+        wrapper = (
+            "exec 9>" + qlock + "; flock -n 9 || { echo HUNYUAN_LOCK_ACQUIRE_FAILED; exit 73; }; "
+            "printf \"%s\\n\" \"$BASHPID\" > " + qpid + "; "
+            "cd /workspace/neo && ./scripts/run_hunyuan_t2v_16gb.sh " + safe_prompt +
+            "; rc=$?; printf \"%s\\n\" \"$rc\" > " + qstatus + "; exit \"$rc\""
+        )
+        command = (
+            "mkdir -p /workspace/neo-data/outputs/hunyuan; "
+            "if [ -f " + qstatus + " ]; then echo HUNYUAN_EXISTING_EXIT=$(cat " + qstatus + "); exit 8; fi; "
+            "if ! flock -n " + qlock + " -c true; then echo HUNYUAN_ALREADY_RUNNING; exit 9; fi; "
+            "rm -f " + qpid + "; nohup bash -lc " + __import__("shlex").quote(wrapper) +
+            " > /tmp/neo-hunyuan-generation.log 2>&1 < /dev/null & "
+            "echo $! > " + qpid + "; sleep 1; "
+            "if kill -0 $(cat " + qpid + ") 2>/dev/null; then echo HUNYUAN_DIRECTOR_GENERATION_STARTED pid=$(cat " + qpid + "); "
+            "else echo HUNYUAN_DIRECTOR_GENERATION_LAUNCH_FAILED; exit 10; fi"
+        )
+        return _remote(ssh, command, 45)
     if name == "gpu_resume_generation":
         prompt = args.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 3000:
