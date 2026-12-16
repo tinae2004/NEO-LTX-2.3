@@ -110,7 +110,7 @@ jobs:
           import os
           b=float(os.environ["BUDGET"]); h=float(os.environ["HOURLY"]); t=float(os.environ["HOURS"])
           assert 0 < b <= 1.0, "GPU rental budget must be <= $1.00"
-          assert 0 < h <= 0.15, "RTX Ti hourly cap must be <= $0.20"
+          assert 0 < h <= 0.15, "RTX Ti hourly cap must be <= $0.15"
           assert 0.25 <= t <= 1.0, "GPU runtime must be 0.25-1.0 hours"
           assert h*t*1.25 <= b, "Budget must cover hourly cap x runtime plus 25% reserve"
           PY
@@ -128,7 +128,7 @@ jobs:
           ENGLISH_DIALOGUE: ${{ inputs.dialogue }}
           PIPER_VOICE: ${{ inputs.english_voice }}
           BUDGET: ${{ inputs.budget_usd || '1.00' }}
-          HOURLY: ${{ inputs.max_hourly_usd || '0.20' }}
+          HOURLY: ${{ inputs.max_hourly_usd || '0.15' }}
           HOURS: ${{ inputs.max_hours || '1.0' }}
         run: |
           set -euo pipefail
