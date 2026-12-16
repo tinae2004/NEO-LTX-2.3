@@ -1,84 +1,316 @@
-"""DeepSeek failure-analysis helper for NEO GPU runs.
+"""NEO DeepSeek Director: mission-aware diagnosis, research, and bounded GPU operations.
 
-This agent is advisory only: it cannot execute shell commands, change rental limits,
-or create/destroy Vast instances. It receives a redacted error summary and returns
-diagnostic suggestions for the human/operator.
+DeepSeek receives the project mission and a complete run dossier, can research public
+sources, and can operate the currently rented worker through a small audited action
+surface. It never receives secrets or an unrestricted shell.
 """
 from __future__ import annotations
 
 import argparse
+import html
+import json
 import os
 import re
+import subprocess
 import sys
+import time
+from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus, urlparse
 
 import requests
 
 API_URL = "https://api.deepseek.com/chat/completions"
-MODEL = "deepseek-flash"  # Official DeepSeek V4.1 Flash API model
+MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-flash")
+MAX_TURNS = 10
+MAX_TOOL_OUTPUT = 12000
 
 
 def redact(value: str) -> str:
     value = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._-]+", r"\1[REDACTED]", value)
     value = re.sub(r"(?i)(api[_-]?key\s*[:=]\s*)[^\s,;]+", r"\1[REDACTED]", value)
+    value = re.sub(r"(?i)(token\s*[:=]\s*)[^\s,;]+", r"\1[REDACTED]", value)
     value = re.sub(r"sk-[A-Za-z0-9_-]{12,}", "[REDACTED]", value)
-    return value[-12000:]
+    return value[-MAX_TOOL_OUTPUT:]
 
 
-def analyze_failure(error: str, context: str = "") -> str:
-    key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
-    if not key:
-        return (
-            "DeepSeek advisor skipped: DEEPSEEK_API_KEY is not configured. "
-            "Set it as a GitHub Actions repository secret to enable AI diagnosis."
-        )
+class SearchParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: list[dict[str, str]] = []
+        self._current: dict[str, str] | None = None
+        self._capture = ""
 
-    system = (
-        "You are DeepSeek Flash, the diagnostic engineer for NEO VIDEO GEN's HunyuanVideo "
-        "and LTX video-generation workflows running on Vast.ai. Analyze only the supplied "
-        "logs and context. Identify the exact failing stage, root cause, evidence, "
-        "and a minimal safe code/configuration fix. Distinguish proven facts from "
-        "hypotheses. Explicitly check whether the GPU destruction was requested and flag "
-        "any evidence it may still be running. Never ask for or reveal secrets. Never recommend exceeding "
-        "the configured USD budget, hourly cap, or runtime. You are advisory only: "
-        "do not claim to execute commands or modify infrastructure. Keep the answer "
-        "under 350 words."
-    )
-    user = (
-        "GPU workflow failure:\n" + redact(error) +
-        ("\n\nRelevant context:\n" + redact(context) if context else "")
-    )
-    response = requests.post(
-        API_URL,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        json={
-            "model": MODEL,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            "temperature": 0.1,
-            "max_tokens": 700,
-        },
-        timeout=40,
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attrs_d = dict(attrs)
+        classes = (attrs_d.get("class") or "").split()
+        if tag == "a" and "result__a" in classes:
+            self._current = {"url": attrs_d.get("href") or "", "title": ""}
+            self.items.append(self._current)
+            self._capture = "title"
+        elif tag in ("a", "div", "td") and any(c in classes for c in ("result__snippet", "result__body")):
+            self._capture = "snippet"
+
+    def handle_data(self, data: str) -> None:
+        if self._current and self._capture == "title":
+            self._current["title"] += data
+        elif self._current and self._capture == "snippet":
+            self._current["snippet"] = self._current.get("snippet", "") + data
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("a", "div", "td"):
+            self._capture = ""
+
+
+def research_web(query: str) -> dict[str, Any]:
+    """Search the public web and return ranked snippets plus direct source URLs."""
+    if not query.strip() or len(query) > 500:
+        raise ValueError("Research query must contain 1-500 characters.")
+    response = requests.get(
+        "https://html.duckduckgo.com/html/",
+        params={"q": query},
+        headers={"User-Agent": "Mozilla/5.0 NEO-Research/1.0"},
+        timeout=25,
     )
     response.raise_for_status()
-    payload: dict[str, Any] = response.json()
-    return payload["choices"][0]["message"]["content"].strip()
+    parser = SearchParser()
+    parser.feed(response.text)
+    results = []
+    for item in parser.items[:8]:
+        url = html.unescape(item.get("url", ""))
+        if not url.startswith("http"):
+            continue
+        results.append({
+            "title": html.unescape(item.get("title", "")).strip(),
+            "url": url,
+            "snippet": html.unescape(item.get("snippet", "")).strip()[:1000],
+        })
+    return {"query": query, "results": results, "note": "Search snippets are leads, not proof. Fetch relevant source URLs for full-page evidence."}
+
+
+def research_github(query: str) -> dict[str, Any]:
+    """Search public GitHub issues and pull requests for matching technical evidence."""
+    if not query.strip() or len(query) > 400:
+        raise ValueError("GitHub query must contain 1-400 characters.")
+    response = requests.get(
+        "https://api.github.com/search/issues",
+        params={"q": query, "per_page": 10, "sort": "updated"},
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "NEO-Director"},
+        timeout=25,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    return {
+        "query": query,
+        "total_count": payload.get("total_count", 0),
+        "items": [{
+            "title": x.get("title"),
+            "url": x.get("html_url"),
+            "state": x.get("state"),
+            "updated_at": x.get("updated_at"),
+            "excerpt": (x.get("body") or "")[:1800],
+        } for x in payload.get("items", [])],
+    }
+
+
+def fetch_source(url: str) -> dict[str, str]:
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError("Only HTTPS source URLs can be fetched.")
+    if parsed.hostname and (parsed.hostname.endswith(".local") or parsed.hostname in {"localhost", "127.0.0.1"}):
+        raise ValueError("Local/private source URLs are not permitted.")
+    response = requests.get(
+        url, headers={"User-Agent": "Mozilla/5.0 NEO-Director/1.0"},
+        timeout=25, allow_redirects=True,
+    )
+    response.raise_for_status()
+    # Keep evidence compact and remove script/style markup without extra dependencies.
+    raw = re.sub(r"(?is)<(script|style|noscript).*?</\\1>", " ", response.text)
+    text = html.unescape(re.sub(r"(?s)<[^>]+>", " ", raw))
+    text = re.sub(r"\\s+", " ", text).strip()
+    return {"url": response.url, "status": str(response.status_code), "content": text[:10000]}
+
+
+def _remote(ssh: list[str], command: str, timeout: int = 90) -> str:
+    result = subprocess.run(
+        ssh + ["bash -lc " + __import__("shlex").quote(command)],
+        text=True, capture_output=True, timeout=timeout, check=False,
+    )
+    output = (result.stdout or "") + (("\n" + result.stderr) if result.stderr else "")
+    if result.returncode:
+        raise RuntimeError(f"GPU action failed exit={result.returncode}: {output[-5000:]}")
+    return output[-MAX_TOOL_OUTPUT:]
+
+
+def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
+    """Execute only named operational actions; no model-generated shell strings."""
+    commands = {
+        "gpu_health": (
+            "echo '[GPU]'; nvidia-smi; echo '[DISK]'; df -h /workspace/neo-data; "
+            "echo '[MEMORY]'; free -h; echo '[PROCESSES]'; ps -eo pid,etime,%cpu,%mem,cmd --sort=-%cpu | head -n 18",
+            45,
+        ),
+        "gpu_logs": (
+            "for f in /tmp/neo-hunyuan-generation.log /tmp/neo-hunyuan-generation-*.exit; do "
+            "[ -f \"$f\" ] && { echo ===$f===; tail -n 160 \"$f\"; }; done",
+            45,
+        ),
+        "gpu_disk_assets": (
+            "echo '[MODEL ASSETS]'; find /workspace/neo-data/models/hunyuanvideo15/ckpts -maxdepth 4 -type f "
+            "-printf '%s %p\\n' 2>/dev/null | head -n 120; "
+            "echo '[PARTIALS]'; find /workspace/neo-data/models -type f -name '*.incomplete' "
+            "-printf '%s %p\\n' 2>/dev/null | head -n 60",
+            60,
+        ),
+        "gpu_run_regression_tests": (
+            "cd /workspace/neo && python -m unittest discover -s tests -p 'test_hunyuan_regressions.py' -v",
+            240,
+        ),
+        "gpu_cuda_smoke": (
+            "python3 - <<'PY'\nimport torch\nprint('torch',torch.__version__,'cuda',torch.version.cuda,'available',torch.cuda.is_available())\n"
+            "assert torch.cuda.is_available()\nx=torch.randn((256,256),device='cuda',dtype=torch.float16); (x@x).sum().item(); "
+            "torch.cuda.synchronize(); print('CUDA_SMOKE_OK',torch.cuda.get_device_name(0))\nPY",
+            120,
+        ),
+    }
+    if name in commands:
+        command, timeout = commands[name]
+        return _remote(ssh, command, timeout)
+    if name == "gpu_resume_generation":
+        prompt = args.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 3000:
+            raise ValueError("A non-empty prompt up to 3000 characters is required.")
+        # Resume only by relaunching the existing script on this same worker.
+        # Its model downloader checks for already verified weights and skips them.
+        safe_prompt = __import__("shlex").quote(prompt)
+        command = (
+            "cd /workspace/neo && mkdir -p /workspace/neo-data/outputs/hunyuan && "
+            "nohup bash -lc " + __import__("shlex").quote(
+                "cd /workspace/neo && ./scripts/run_hunyuan_t2v_16gb.sh " + safe_prompt +
+                "; rc=$?; echo \"$rc\" > /tmp/neo-hunyuan-director.exit; exit \"$rc\""
+            ) +
+            " > /tmp/neo-hunyuan-director.log 2>&1 < /dev/null & echo DIRECTOR_RESTART_LAUNCHED"
+        )
+        return _remote(ssh, command, 45)
+    raise ValueError(f"Unknown GPU action: {name}")
+
+
+TOOLS = [
+    {"type": "function", "function": {"name": "research_web", "description": "Search the public web for technical documentation, model cards, release notes and troubleshooting evidence. Return result URLs and snippets.", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "research_github", "description": "Search GitHub issues and pull requests for matching bugs, fixes and upstream evidence.", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "fetch_source", "description": "Fetch the full readable text of a public HTTPS technical source URL.", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"], "additionalProperties": False}}},
+    *[
+        {"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": ({"prompt": {"type": "string"}} if name == "gpu_resume_generation" else {}), "required": (["prompt"] if name == "gpu_resume_generation" else []), "additionalProperties": False}}}
+        for name, description in [
+            ("gpu_health", "Inspect GPU, CUDA driver status, disk, memory and processes on the current rented worker."),
+            ("gpu_logs", "Read the current remote generation logs and exit markers."),
+            ("gpu_disk_assets", "Inventory model assets and resumable partial downloads without deleting anything."),
+            ("gpu_run_regression_tests", "Run the repository Hunyuan regression tests on the current worker."),
+            ("gpu_cuda_smoke", "Run a bounded CUDA tensor smoke test on the current worker."),
+            ("gpu_resume_generation", "Relaunch the Hunyuan generation script on the same worker; existing complete weights are reused."),
+        ]
+    ],
+]
+
+
+def run_director(error: str, context: str, mission_path: str, ssh: list[str] | None) -> str:
+    key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+    if not key:
+        return "DeepSeek Director unavailable: DEEPSEEK_API_KEY is not configured."
+    mission = Path(mission_path).read_text(encoding="utf-8") if Path(mission_path).exists() else "NEO mission brief missing."
+    director_doc = Path("docs/DEEPSEEK_GPU_DIRECTOR.md")
+    director = director_doc.read_text(encoding="utf-8") if director_doc.exists() else ""
+    system = (
+        "You are the NEO Director, powered by DeepSeek. Your first responsibility is to understand the full NEO mission. "
+        "You are not a passive error explainer: investigate, research, direct the current worker, verify recovery, and hand off "
+        "the next stage. Use the research tools for broad evidence gathering and fetch full sources. Never pretend a tool action "
+        "succeeded unless its result confirms it. Separate facts, hypotheses, and unknowns. Review the full run timeline and "
+        "previous attempts before choosing a fix. Avoid repeating failed actions without new evidence. Prefer the same GPU worker; "
+        "preserve model weights, partial downloads, checkpoints and logs. The worker actions are operationally powerful but "
+        "intentionally named and audited; never invent shell access or bypass their interface. Do not access or request secrets. "
+        "Never raise the approved budget, hourly cap, or original deadline. If the current worker is healthy and the error is "
+        "recoverable, use the smallest reversible fix, test it, and if appropriate relaunch generation on that same worker. "
+        "Do not claim a video was generated until the output is verified. If two materially different recovery attempts fail, "
+        "or a required action would destroy data, change security, replace/rent/destroy a GPU, or exceed approved spend, stop "
+        "and return a detailed handoff for the human operator. Once the requested stage succeeds, identify and assign the next "
+        "logical NEO stage in a structured handoff. Be comprehensive; include evidence URLs and exact action outcomes."
+    )
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": system + "\n\n=== NEO PERMANENT MISSION ===\n" + mission[:18000] +
+         "\n\n=== DIRECTOR OPERATING CONTRACT ===\n" + director[:10000]},
+        {"role": "user", "content": "=== CURRENT RUN DOSSIER AND FAILURE ===\n" + redact(context) +
+         "\n\n=== ORIGINAL ERROR ===\n" + redact(error) +
+         "\n\nTake ownership of diagnosis and recovery. First inspect the worker and its logs/assets, then research the exact error. "
+         "Use tools as needed. Return a detailed report and next-agent handoff."},
+    ]
+    session = requests.Session()
+    session.headers.update({"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    audit_path = Path(os.environ.get("NEO_DIRECTOR_AUDIT", "neo-director-audit.jsonl"))
+    actions = 0
+    for turn in range(MAX_TURNS):
+        response = session.post(API_URL, json={
+            "model": MODEL, "messages": messages, "tools": TOOLS, "tool_choice": "auto",
+            "temperature": 0.1, "max_tokens": 1800,
+        }, timeout=90)
+        response.raise_for_status()
+        choice = response.json()["choices"][0]["message"]
+        messages.append(choice)
+        calls = choice.get("tool_calls") or []
+        if not calls:
+            return str(choice.get("content") or "Director returned no final report.")
+        for call in calls:
+            fn = call.get("function", {})
+            name = fn.get("name", "")
+            try:
+                args = json.loads(fn.get("arguments") or "{}")
+                if not isinstance(args, dict):
+                    raise ValueError("Tool arguments must be a JSON object.")
+                if name in {"research_web", "research_github", "fetch_source"}:
+                    if name == "research_web":
+                        result: Any = research_web(args["query"])
+                    elif name == "research_github":
+                        result = research_github(args["query"])
+                    else:
+                        result = fetch_source(args["url"])
+                elif name.startswith("gpu_"):
+                    if ssh is None:
+                        raise RuntimeError("No authenticated SSH session to the current worker is available.")
+                    result = execute_gpu_action(name, args, ssh)
+                    actions += 1
+                else:
+                    raise ValueError("Tool is not available.")
+                payload = {"ok": True, "result": result}
+            except Exception as exc:
+                payload = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            audit = {
+                "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "tool": name, "arguments": redact(json.dumps(args, ensure_ascii=False)),
+                "ok": payload["ok"], "result_summary": redact(json.dumps(payload, ensure_ascii=False))[:3000],
+            }
+            with audit_path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(audit, ensure_ascii=False) + "\n")
+            messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": json.dumps(payload, ensure_ascii=False)[:MAX_TOOL_OUTPUT]})
+    return f"Director reached the {MAX_TURNS}-turn tool-call limit after {actions} GPU operations. Review the audit log and resume with the full dossier."
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--error", required=True)
     parser.add_argument("--context", default="")
+    parser.add_argument("--mission", default="docs/NEO_MISSION.md")
+    parser.add_argument("--ssh-command-json", default="")
     args = parser.parse_args()
     try:
-        print("=== DeepSeek diagnostic agent ===", flush=True)
-        print(analyze_failure(args.error, args.context), flush=True)
+        ssh = json.loads(args.ssh_command_json) if args.ssh_command_json else None
+        if ssh is not None and (not isinstance(ssh, list) or not all(isinstance(x, str) for x in ssh)):
+            raise ValueError("SSH command must be a JSON string array.")
+        print("=== NEO DEEPSEEK DIRECTOR: MISSION + RESEARCH + WORKER OPERATIONS ===", flush=True)
+        print(run_director(args.error, args.context, args.mission, ssh), flush=True)
         return 0
     except Exception as exc:
-        print(f"DeepSeek advisor unavailable: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
-        return 0  # Diagnosis must never hide the original training failure.
+        print(f"NEO_DIRECTOR_UNAVAILABLE: {type(exc).__name__}: {redact(str(exc))}", file=sys.stderr, flush=True)
+        return 0
 
 
 if __name__ == "__main__":
