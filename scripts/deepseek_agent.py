@@ -154,6 +154,102 @@ def research_run_history() -> dict[str, Any]:
     return {"repository": repo, "recent_runs": result}
 
 
+VAST_API = "https://console.vast.ai/api/v0"
+VAST_CANDIDATES: dict[str, dict[str, Any]] = {}
+VAST_RENTED = False
+
+def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
+    global VAST_CANDIDATES
+    key = os.environ.get("VAST_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("VAST_API_KEY unavailable.")
+    hourly = float(os.environ.get("NEO_MAX_HOURLY_USD", "0.20"))
+    budget = float(os.environ.get("NEO_BUDGET_USD", "1.00"))
+    hours = float(os.environ.get("NEO_MAX_HOURS", "1.0"))
+    disk = int(os.environ.get("NEO_DISK_GB", "300"))
+    if not (0 < hourly <= 0.20 and 0 < budget <= 1.0 and 0 < hours <= 1.0 and disk >= 300):
+        raise ValueError("Acquisition limits exceed approved NEO RTX Ti 16GB policy.")
+    response = requests.post(VAST_API + "/bundles/", json={
+        "num_gpus":{"eq":1}, "verified":{"eq":True}, "rentable":{"eq":True},
+        "rented":{"eq":False}, "type":"ondemand", "limit":1000,
+        "order":[["dph_total","asc"]]
+    }, headers={"Authorization":f"Bearer {key}", "Content-Type":"application/json"}, timeout=45)
+    response.raise_for_status()
+    offers = response.json().get("offers", [])
+    VAST_CANDIDATES = {}
+    rejected = {k:0 for k in ("gpu","vram","ram","disk","reliability","price","budget","availability")}
+    eligible = []
+    for offer in offers:
+        name = str(offer.get("gpu_name","")).upper()
+        rate = float(offer.get("dph_total", offer.get("dph",0)) or 0)
+        checks = {
+            "gpu": "RTX" in name and "TI" in name,
+            "vram": 15*1024 <= float(offer.get("gpu_ram",0) or 0) <= 17*1024,
+            "ram": float(offer.get("cpu_ram",0) or 0) >= 64*1024,
+            "disk": float(offer.get("disk_space",0) or 0) >= disk,
+            "reliability": float(offer.get("reliability",offer.get("reliability2",0)) or 0) >= 0.99,
+            "price": 0 < rate <= hourly,
+            "budget": rate*hours*1.25 <= budget,
+            "availability": bool(offer.get("verified",offer.get("verification")=="verified")) and bool(offer.get("rentable",True)) and not bool(offer.get("rented",False))
+        }
+        for key_name, passed in checks.items():
+            if not passed:
+                rejected[key_name] += 1
+        if not all(checks.values()):
+            continue
+        offer_id = str(offer.get("id",""))
+        if offer_id:
+            VAST_CANDIDATES[offer_id] = offer
+            eligible.append(offer)
+    eligible.sort(key=lambda x: (-float(x.get("dlperf",0) or 0), -float(x.get("inet_down",0) or 0), float(x.get("dph_total",x.get("dph",0)) or 0)))
+    visible = [{
+        "id":str(x["id"]), "gpu_name":x.get("gpu_name"), "gpu_ram_mb":x.get("gpu_ram"),
+        "system_ram_mb":x.get("cpu_ram"), "disk_gb":x.get("disk_space"),
+        "reliability":x.get("reliability",x.get("reliability2")),
+        "hourly_usd":x.get("dph_total",x.get("dph")), "download_score":x.get("dlperf"),
+        "network_down":x.get("inet_down"), "location":x.get("geolocation",x.get("location"))
+    } for x in eligible[:30]]
+    return {"offers_returned":len(offers), "eligible_count":len(eligible),
+            "rejected_counts":rejected, "compatible_offers":visible,
+            "hard_limits":{"hourly_usd":hourly,"total_budget_usd":budget,"hours":hours,
+            "minimum_network_MBps":65,"minimum_disk_gb":disk,"GPU":"verified RTX Ti, 15-17 GiB VRAM, >=64 GiB RAM"}}
+
+def vast_rent_selected_offer(args: dict[str, Any]) -> dict[str, Any]:
+    global VAST_RENTED
+    if VAST_RENTED:
+        raise RuntimeError("Duplicate GPU rental blocked in this Director session.")
+    offer_id = str(args.get("offer_id","")).strip()
+    offer = VAST_CANDIDATES.get(offer_id)
+    if not offer:
+        raise ValueError("Offer ID was not returned by this session's compatible-market search.")
+    rate = float(offer.get("dph_total",offer.get("dph",0)) or 0)
+    budget = float(os.environ.get("NEO_BUDGET_USD","1.00"))
+    hourly_cap = float(os.environ.get("NEO_MAX_HOURLY_USD","0.20"))
+    hours = float(os.environ.get("NEO_MAX_HOURS","1.0"))
+    if rate <= 0 or rate > hourly_cap or rate*hours*1.25 > budget:
+        raise ValueError("Selected offer exceeds approved spending limits.")
+    key = os.environ.get("VAST_API_KEY","").strip()
+    response = requests.put(VAST_API + f"/asks/{int(offer_id)}/", json={
+        "image":"pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime",
+        "label":"NEO-Hunyuan-T2V-16GB-DeepSeek-Director",
+        "disk":int(os.environ.get("NEO_DISK_GB","300")),
+        "runtype":"ssh_direct","cancel_unavail":True
+    }, headers={"Authorization":f"Bearer {key}","Content-Type":"application/json"}, timeout=45)
+    response.raise_for_status()
+    instance = response.json().get("new_contract")
+    if instance is None:
+        raise RuntimeError("Vast response did not confirm a new contract.")
+    target = os.environ.get("NEO_DIRECTOR_GPU_DECISION_PATH","").strip()
+    if not target:
+        raise RuntimeError("Director GPU decision path is not configured.")
+    decision = {"instance_id":int(instance),"offer":offer,"hourly_usd":rate,
+        "approved_budget_usd":budget,"approved_hours":hours,"selected_by":"DeepSeek Director","rental_confirmed":True}
+    Path(target).write_text(json.dumps(decision,indent=2,default=str)+"\n",encoding="utf-8")
+    VAST_RENTED = True
+    return {"rental_confirmed":True,"instance_id":int(instance),"gpu_name":offer.get("gpu_name"),
+        "hourly_usd":rate,"budget_usd":budget,"max_hours":hours,"decision_saved":target}
+
+
 def fetch_source(url: str) -> dict[str, str]:
     parsed = urlparse(url)
     if parsed.scheme != "https" or not parsed.netloc:
@@ -256,6 +352,8 @@ TOOLS = [
     {"type": "function", "function": {"name": "research_github", "description": "Search GitHub issues and pull requests for matching bugs, fixes and upstream evidence.", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "research_run_history", "description": "Retrieve the last five NEO Hunyuan GitHub Actions runs, job statuses and ordered step histories using the workflow token.", "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "fetch_source", "description": "Fetch the full readable text of a public HTTPS technical source URL.", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"], "additionalProperties": False}}},
+    {"type":"function","function":{"name":"vast_search_offers","description":"Search the live Vast market and return compatible RTX Ti 16GB offers within the approved hard limits.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false}}},
+    {"type":"function","function":{"name":"vast_rent_selected_offer","description":"Rent exactly one offer returned by vast_search_offers; controller rechecks spending limits and blocks duplicate rentals.","parameters":{"type":"object","properties":{"offer_id":{"type":"string"}},"required":["offer_id"],"additionalProperties":false}}},
     *[
         {"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": ({"prompt": {"type": "string"}} if name == "gpu_resume_generation" else {}), "required": (["prompt"] if name == "gpu_resume_generation" else []), "additionalProperties": False}}}
         for name, description in [
@@ -293,7 +391,11 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
         "and return a detailed handoff for the human operator. Once the requested stage succeeds, identify and assign the next "
         "logical NEO stage in a structured handoff. Be comprehensive; include evidence URLs and exact action outcomes."
     )
-    if phase == "preflight":
+    if phase == "acquire":
+        system += (
+            "\n\nACQUISITION DIRECTOR PHASE: You own GPU selection. Search the live Vast market, compare compatible RTX Ti 16GB offers using price, reliability, network and performance scores, then choose the best offer. You may rent exactly one through vast_rent_selected_offer. The controller enforces hourly and total budget, VRAM, RAM and disk limits and blocks duplicate rentals. Do not ask the human to select. If no compatible offer exists, stop without renting. The 65 MB/s live network test happens after boot and before large downloads; market scores do not replace it. Never increase spending or runtime limits."
+        )
+    elif phase == "preflight":
         system += (
             "\\n\\nPREFLIGHT PHASE: This is a live production mission, not a test-only assignment. "
             "The orchestrator has already rented the selected RTX Ti 16GB worker within the approved budget. "
@@ -358,8 +460,16 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                         result = research_github(args["query"])
                     elif name == "research_run_history":
                         result = research_run_history()
-                    else:
+                    elif name == "fetch_source":
                         result = fetch_source(args["url"])
+                    elif name == "vast_search_offers":
+                        if phase != "acquire":
+                            raise RuntimeError("Vast market search is available only during acquisition.")
+                        result = vast_search_offers(args)
+                    else:
+                        if phase != "acquire":
+                            raise RuntimeError("GPU rental is available only during acquisition.")
+                        result = vast_rent_selected_offer(args)
                 elif name.startswith("gpu_"):
                     if phase == "preflight" and name not in {
                         "gpu_health", "gpu_logs", "gpu_generation_status",
@@ -402,7 +512,7 @@ def main() -> int:
     parser.add_argument("--context", default="")
     parser.add_argument("--mission", default="docs/NEO_MISSION.md")
     parser.add_argument("--ssh-command-json", default="")
-    parser.add_argument("--phase", choices=("preflight", "live", "recovery", "final_review"), default="recovery")
+    parser.add_argument("--phase", choices=("acquire", "preflight", "live", "recovery", "final_review"), default="recovery")
     args = parser.parse_args()
     try:
         ssh = json.loads(args.ssh_command_json) if args.ssh_command_json else None
