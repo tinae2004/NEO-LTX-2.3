@@ -555,7 +555,7 @@ PY"""
         pid_file = f"/tmp/neo-hunyuan-generation-{instance}.pid"
         lock_file = f"/tmp/neo-hunyuan-generation-{instance}.lock"
         log_file = "/tmp/neo-hunyuan-generation.log"
-        # Do not use pgrep -af here: the remote bash command itself contains
+        # Avoid command-line substring scans: the remote bash command itself contains
         # the script name and can be mistaken for an already-running job.
         # flock is held by the detached wrapper for its entire lifetime.
         wrapper = (
