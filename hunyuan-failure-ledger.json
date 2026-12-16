@@ -14,7 +14,8 @@
         "test_director_receives_mission_and_full_run_dossier",
         "test_director_has_research_and_worker_action_tools",
         "test_director_actions_are_audited_and_no_arbitrary_shell_tool_exists",
-        "test_director_recovery_is_attempted_before_final_gpu_cleanup"
+        "test_director_recovery_is_attempted_before_final_gpu_cleanup",
+        "test_director_can_retrieve_previous_workflow_history"
       ],
       "status": "director_v1_implemented_validation_pending"
     },
