@@ -212,7 +212,7 @@ def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
         checks = {
             "gpu": "RTX" in name and "TI" in name,
             "vram": 15*1024 <= float(offer.get("gpu_ram",0) or 0) <= 17*1024,
-            "ram": float(offer.get("cpu_ram",0) or 0) >= 64*1024,
+            "ram": float(offer.get("cpu_ram",0) or 0) >= 32*1024,
             "disk": float(offer.get("disk_space",0) or 0) >= disk,
             "reliability": float(offer.get("reliability",offer.get("reliability2",0)) or 0) >= 0.99,
             "price": rate == rate and 0 < rate <= hourly,
@@ -254,7 +254,7 @@ def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
         reliability = float(offer.get("reliability",offer.get("reliability2",0)) or 0)
         checks = {
             "gpu": gpu_ok, "vram": 15*1024 <= vram_mb <= 17*1024,
-            "ram": ram_mb >= 64*1024, "disk": disk_gb >= disk,
+            "ram": ram_mb >= 32*1024, "disk": disk_gb >= disk,
             "reliability": reliability >= 0.99,
             "price": rate == rate and 0 < rate <= hourly,
             "budget": rate == rate and rate*hours*1.25 <= budget,
@@ -283,7 +283,7 @@ def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
             "budget_formula":"hourly_rate * approved_hours * 1.25 <= total_budget"},
         "hard_limits":{"hourly_usd":hourly,"total_budget_usd":budget,"hours":hours,
             "minimum_network_MBps":65,"minimum_disk_gb":disk,
-            "GPU":"verified RTX Ti, 15-17 GiB VRAM, >=64 GiB RAM"}}
+            "GPU":"verified RTX Ti, 15-17 GiB VRAM, >=32 GiB RAM"}}
     return VAST_LAST_SEARCH
 
 def vast_rent_selected_offer(args: dict[str, Any]) -> dict[str, Any]:
