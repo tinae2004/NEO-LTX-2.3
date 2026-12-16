@@ -66,9 +66,9 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_african_story_audio.py' -v
       - name: Validate limits before provisioning
         env:
-          BUDGET: \${{ inputs.budget_usd || '0.50' }}
-          HOURLY: \${{ inputs.max_hourly_usd || '0.10' }}
-          HOURS: \${{ inputs.max_hours || '1.0' }}
+          BUDGET: ${{ inputs.budget_usd || '0.50' }}
+          HOURLY: ${{ inputs.max_hourly_usd || '0.10' }}
+          HOURS: ${{ inputs.max_hours || '1.0' }}
         run: |
           python - <<'PY'
           import os
@@ -81,16 +81,16 @@ jobs:
       - name: Rent budget RTX and generate Hunyuan video
         if: github.event_name == 'workflow_dispatch'
         env:
-          VAST_API_KEY: \${{ secrets.VAST_API_KEY }}
-          HF_TOKEN: \${{ secrets.HF_TOKEN }}
-          DEEPSEEK_API_KEY: \${{ secrets.DEEPSEEK_API_KEY }}
-          GITHUB_TOKEN: \${{ github.token }}
-          GITHUB_REPOSITORY: \${{ github.repository }}
+          VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: hunyuan-t2v-16gb
-          VIDEO_PROMPT: \${{ inputs.prompt }}
-          BUDGET: \${{ inputs.budget_usd || '0.50' }}
-          HOURLY: \${{ inputs.max_hourly_usd || '0.10' }}
-          HOURS: \${{ inputs.max_hours || '1.0' }}
+          VIDEO_PROMPT: ${{ inputs.prompt }}
+          BUDGET: ${{ inputs.budget_usd || '0.50' }}
+          HOURLY: ${{ inputs.max_hourly_usd || '0.10' }}
+          HOURS: ${{ inputs.max_hours || '1.0' }}
         run: |
           python scripts/run_hunyuan_vast.py \
             --prompt "$VIDEO_PROMPT" \
