@@ -164,6 +164,11 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("vast_search_offers", agent)
         self.assertIn("vast_rent_selected_offer", agent)
 
+    def test_empty_gpu_market_does_not_crash_failure_reporting(self):
+        self.assertIn("selected = None", RUNNER)
+        self.assertLess(RUNNER.index("selected = None"), RUNNER.index("try:\n        env=os.environ.copy()"))
+        self.assertIn('"offer_id": (selected or {}).get("id")', RUNNER)
+
     def test_deepseek_rental_handoff_path_is_explicit_and_validated(self):
         agent = (ROOT / "scripts/deepseek_agent.py").read_text()
         self.assertIn('target = os.environ.get("NEO_DIRECTOR_GPU_DECISION_PATH", "").strip()', agent)
