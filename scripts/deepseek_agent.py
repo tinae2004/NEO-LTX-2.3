@@ -303,6 +303,13 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
             "Do not rent, replace, stop, destroy, or change the worker. Report blockers clearly with evidence URLs "
             "and provide the next stage handoff. Keep all verified assets and partial downloads."
         )
+    elif phase == "final_review":
+        system += (
+            "\\n\\nFINAL REVIEW PHASE: The GPU work and media assembly have finished. Review the supplied run manifest, "
+            "stage history, ffprobe validation and captured logs. Do not call any GPU action and do not claim lip-sync: "
+            "the current delivery contains a Shona TTS soundtrack muxed to the video. State whether both media streams "
+            "are verified, list any failed or missing stages, preserve evidence, and provide the next NEO handoff."
+        )
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system + "\n\n=== NEO PERMANENT MISSION ===\n" + mission[:18000] +
          "\n\n=== DIRECTOR OPERATING CONTRACT ===\n" + director[:10000]},
@@ -350,6 +357,8 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                         "gpu_disk_assets", "gpu_run_regression_tests", "gpu_cuda_smoke"
                     }:
                         raise RuntimeError("Preflight is read-only on the worker; generation launch belongs to the orchestrator.")
+                    if phase == "final_review":
+                        raise RuntimeError("Final review has no GPU access; review the supplied completed run evidence only.")
                     if ssh is None:
                         raise RuntimeError("No authenticated SSH session to the current worker is available.")
                     if name == "gpu_resume_generation" and recovery_attempts >= 2:
@@ -380,7 +389,7 @@ def main() -> int:
     parser.add_argument("--context", default="")
     parser.add_argument("--mission", default="docs/NEO_MISSION.md")
     parser.add_argument("--ssh-command-json", default="")
-    parser.add_argument("--phase", choices=("preflight", "recovery"), default="recovery")
+    parser.add_argument("--phase", choices=("preflight", "recovery", "final_review"), default="recovery")
     args = parser.parse_args()
     try:
         ssh = json.loads(args.ssh_command_json) if args.ssh_command_json else None
