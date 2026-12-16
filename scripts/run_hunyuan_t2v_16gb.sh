@@ -216,11 +216,22 @@ if [[ ! -f "$MODEL_DIR/text_encoder/byt5-small/config.json" ]]; then
   "$PYTHON_BIN" "$SCRIPT_DIR/hf_download_with_progress.py" google/byt5-small "$MODEL_DIR/text_encoder/byt5-small"
 fi
 
-if [[ ! -d "$MODEL_DIR/text_encoder/Glyph-SDXL-v2/checkpoints" ]]; then
-  echo "[6/7] DOWNLOADING GLYPH-SDXL-V2 ASSETS FROM HUGGING FACE..."
-  "$PYTHON_BIN" "$SCRIPT_DIR/hf_download_with_progress.py" AI-ModelScope/Glyph-SDXL-v2 "$MODEL_DIR/text_encoder/Glyph-SDXL-v2"
-  test -d "$MODEL_DIR/text_encoder/Glyph-SDXL-v2/checkpoints" || {
-    echo "ERROR: Glyph-SDXL-v2 download completed but expected checkpoints directory is missing."
+if [[ ! -s "$MODEL_DIR/text_encoder/Glyph-SDXL-v2/checkpoints/byt5_model.pt" ]]; then
+  echo "[6/7] DOWNLOADING GLYPH-SDXL-V2 FROM OFFICIAL MODELSCOPE SOURCE..."
+  if ! "$PYTHON_BIN" -c 'import modelscope' >/dev/null 2>&1; then
+    "$PYTHON_BIN" -m pip install --progress-bar on modelscope
+  fi
+  modelscope download --model AI-ModelScope/Glyph-SDXL-v2 --local_dir "$MODEL_DIR/text_encoder/Glyph-SDXL-v2"
+  test -s "$MODEL_DIR/text_encoder/Glyph-SDXL-v2/checkpoints/byt5_model.pt" || {
+    echo "ERROR: ModelScope download completed but required Glyph checkpoint byt5_model.pt is missing."
+    exit 1
+  }
+  test -s "$MODEL_DIR/text_encoder/Glyph-SDXL-v2/assets/color_idx.json" || {
+    echo "ERROR: Required Glyph color_idx.json is missing."
+    exit 1
+  }
+  test -s "$MODEL_DIR/text_encoder/Glyph-SDXL-v2/assets/multilingual_10-lang_idx.json" || {
+    echo "ERROR: Required Glyph multilingual language index is missing."
     exit 1
   }
   echo "GLYPH_DOWNLOAD_COMPLETE"
