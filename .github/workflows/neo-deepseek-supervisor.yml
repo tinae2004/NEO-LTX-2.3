@@ -2,9 +2,9 @@ name: NEO Independent DeepSeek Supervisor
 
 on:
   workflow_run:
-    workflows: ["NEO Hunyuan T2V - 16GB GPU Marketplace"]
+    workflows: ["NEO Hunyuan T2V - 16GB GPU Marketplace", "NEO Hunyuan T2V - 16GB RTX"]
     types: [completed]
-    branches: [hunyuan-t2v-16gb]
+    branches: [main, hunyuan-t2v-16gb]
 
 permissions:
   actions: read
