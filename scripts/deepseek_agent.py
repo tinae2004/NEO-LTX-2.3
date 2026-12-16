@@ -157,6 +157,7 @@ def research_run_history() -> dict[str, Any]:
 VAST_API = "https://console.vast.ai/api/v0"
 VAST_CANDIDATES: dict[str, dict[str, Any]] = {}
 VAST_RENTED = False
+AUDIO_READY = False
 
 def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
     global VAST_CANDIDATES
@@ -216,6 +217,8 @@ def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
 
 def vast_rent_selected_offer(args: dict[str, Any]) -> dict[str, Any]:
     global VAST_RENTED
+    if not AUDIO_READY:
+        raise RuntimeError("Generate and verify the English voice track before GPU rental.")
     if VAST_RENTED:
         raise RuntimeError("Duplicate GPU rental blocked in this Director session.")
     offer_id = str(args.get("offer_id","")).strip()
@@ -248,6 +251,31 @@ def vast_rent_selected_offer(args: dict[str, Any]) -> dict[str, Any]:
     VAST_RENTED = True
     return {"rental_confirmed":True,"instance_id":int(instance),"gpu_name":offer.get("gpu_name"),
         "hourly_usd":rate,"budget_usd":budget,"max_hours":hours,"decision_saved":target}
+
+
+
+def generate_english_voice(args: dict[str, Any]) -> dict[str, Any]:
+    """Let DeepSeek choose the spoken English dialogue and free Piper voice before rental."""
+    global AUDIO_READY
+    dialogue = str(args.get("dialogue") or os.environ.get("NEO_DEFAULT_DIALOGUE","")).strip()
+    voice = str(args.get("voice") or os.environ.get("NEO_DEFAULT_VOICE","en_US-lessac-medium")).strip()
+    if not dialogue or len(dialogue) > 3000:
+        raise ValueError("English dialogue must contain 1-3000 characters.")
+    if not voice.startswith(("en_US-","en_GB-")):
+        raise ValueError("Only free English Piper voices are allowed.")
+    output = os.environ.get("NEO_AUDIO_OUTPUT_PATH","").strip()
+    if not output:
+        raise RuntimeError("English audio output path is not configured.")
+    result = subprocess.run([sys.executable,"scripts/english_voice.py","--text",dialogue,
+        "--voice",voice,"--output",output],capture_output=True,text=True,timeout=360,check=False)
+    if result.returncode != 0:
+        raise RuntimeError("Piper voice generation failed: "+redact((result.stderr or result.stdout or "")[-3000:]))
+    path = Path(output)
+    if not path.is_file() or path.stat().st_size < 44:
+        raise RuntimeError("Piper did not produce a valid English WAV.")
+    AUDIO_READY = True
+    return {"audio_ready":True,"dialogue":dialogue,"voice":voice,"path":str(path),
+        "bytes":path.stat().st_size,"method":"offline free Piper English TTS"}
 
 
 def fetch_source(url: str) -> dict[str, str]:
@@ -352,7 +380,8 @@ TOOLS = [
     {"type": "function", "function": {"name": "research_github", "description": "Search GitHub issues and pull requests for matching bugs, fixes and upstream evidence.", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "research_run_history", "description": "Retrieve the last five NEO Hunyuan GitHub Actions runs, job statuses and ordered step histories using the workflow token.", "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "fetch_source", "description": "Fetch the full readable text of a public HTTPS technical source URL.", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"], "additionalProperties": False}}},
-    {"type":"function","function":{"name":"vast_search_offers","description":"Search the live Vast market and return compatible RTX Ti 16GB offers within the approved hard limits.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false}}},
+    {"type": "function", "function": {"name": "generate_english_voice", "description": "Generate and verify a free offline English Piper WAV. You choose the dialogue and English voice; this must succeed before GPU rental.", "parameters": {"type": "object", "properties": {"dialogue": {"type": "string"}, "voice": {"type": "string"}}, "required": ["dialogue", "voice"], "additionalProperties": False}}},
+    {"type":"function","function":{"name":"vast_search_offers","description":"Search the live Vast market and return compatible RTX Ti 16GB offers within the approved hard limits.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":False}}},
     {"type":"function","function":{"name":"vast_rent_selected_offer","description":"Rent exactly one offer returned by vast_search_offers; controller rechecks spending limits and blocks duplicate rentals.","parameters":{"type":"object","properties":{"offer_id":{"type":"string"}},"required":["offer_id"],"additionalProperties":false}}},
     *[
         {"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": ({"prompt": {"type": "string"}} if name == "gpu_resume_generation" else {}), "required": (["prompt"] if name == "gpu_resume_generation" else []), "additionalProperties": False}}}
@@ -387,13 +416,13 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
         "Never raise the approved budget, hourly cap, or original deadline. If the current worker is healthy and the error is "
         "recoverable, use the smallest reversible fix, test it, and if appropriate relaunch generation on that same worker. "
         "Do not claim a video was generated until the output is verified. If two materially different recovery attempts fail, "
-        "or a required action would destroy data, change security, replace/rent/destroy a GPU, or exceed approved spend, stop "
+        "or a required action would destroy data, change security, replace/destroy a GPU, or exceed approved spend, stop "
         "and return a detailed handoff for the human operator. Once the requested stage succeeds, identify and assign the next "
         "logical NEO stage in a structured handoff. Be comprehensive; include evidence URLs and exact action outcomes."
     )
     if phase == "acquire":
         system += (
-            "\n\nACQUISITION DIRECTOR PHASE: You own GPU selection. Search the live Vast market, compare compatible RTX Ti 16GB offers using price, reliability, network and performance scores, then choose the best offer. You may rent exactly one through vast_rent_selected_offer. The controller enforces hourly and total budget, VRAM, RAM and disk limits and blocks duplicate rentals. Do not ask the human to select. If no compatible offer exists, stop without renting. The 65 MB/s live network test happens after boot and before large downloads; market scores do not replace it. Never increase spending or runtime limits."
+            "\n\nACQUISITION DIRECTOR PHASE: You own GPU selection. Search the live Vast market, compare compatible RTX Ti 16GB offers using price, reliability, network and performance scores, then choose the best offer. You must first call generate_english_voice with your chosen English dialogue and voice, then search and compare the live offers. You may rent exactly one through vast_rent_selected_offer only after audio generation succeeds. The controller enforces hourly and total budget, VRAM, RAM and disk limits and blocks duplicate rentals. Do not ask the human to select. If no compatible offer exists, stop without renting. The 65 MB/s live network test happens after boot and before large downloads; market scores do not replace it. Never increase spending or runtime limits."
         )
     elif phase == "preflight":
         system += (
@@ -462,6 +491,10 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                         result = research_run_history()
                     elif name == "fetch_source":
                         result = fetch_source(args["url"])
+                    elif name == "generate_english_voice":
+                        if phase != "acquire":
+                            raise RuntimeError("English voice generation is controlled by DeepSeek during acquisition.")
+                        result = generate_english_voice(args)
                     elif name == "vast_search_offers":
                         if phase != "acquire":
                             raise RuntimeError("Vast market search is available only during acquisition.")
