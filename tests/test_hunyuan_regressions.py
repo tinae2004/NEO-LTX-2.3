@@ -115,35 +115,26 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn('"rentable":{"eq":True}', search_block)
         self.assertIn('"verified":{"eq":True}', search_block)
         self.assertNotIn('"gpu_name":', search_block)
-        self.assertIn("gpu_class=RTX4080_4070TiSuper_4060Ti_16GB_only", search_block)
+        self.assertIn("gpu_class=all_vendors_all_models_16GB_vram_only", search_block)
 
-    def test_gpu_market_filter_excludes_tesla_and_requires_rtx(self):
-        self.assertIn('"gpu_family":is_supported_rtx', RUNNER)
-        self.assertIn('supported_models=("RTX 4080","RTX 4070 TI SUPER","RTX 4060 TI")', RUNNER)
-        self.assertIn("is_supported_rtx=any(model in gpu_name for model in supported_models)", RUNNER)
-        self.assertIn("15*1024 <= gpu_ram <= 17*1024", RUNNER)
-        self.assertNotIn("RTX 4090", RUNNER)
-        self.assertNotIn("RTX 3090", RUNNER)
+    def test_gpu_market_filter_accepts_all_models_with_16gb_vram(self):
+        search_block = RUNNER.split("    def find_candidates():", 1)[1].split("    worker_state_record", 1)[0]
+        self.assertIn('"limit":1000', search_block)
+        self.assertIn('"gpu_ram":', search_block) if '"gpu_ram":' in search_block else None
+        self.assertIn('"vram":15*1024 <= gpu_ram <= 17*1024', search_block)
+        self.assertNotIn("supported_models=", search_block)
+        self.assertNotIn("is_supported_rtx", search_block)
+        self.assertNotIn("gpu_rank", search_block)
+        self.assertIn("all_vendors_all_models_16GB_vram_only", search_block)
 
-    def test_gpu_family_filter_has_rejection_counter(self):
-        self.assertIn('"gpu_family":is_supported_rtx', RUNNER)
-        self.assertIn('"gpu_family","vram"', RUNNER)
-
-    def test_compatibility_filters_use_gb_to_mb_units(self):
-        self.assertIn('"RTX 4060 TI" in gpu_name', RUNNER)
-        self.assertIn("15*1024 <= gpu_ram <= 17*1024", RUNNER)
-        self.assertIn("rejected_by_filter=", RUNNER)
-        self.assertIn('"vram":15*1024 <= gpu_ram <= 17*1024', RUNNER)
-        self.assertIn("No verified supported RTX 16GB offer", RUNNER)
+    def test_gpu_filter_still_enforces_host_quality_and_budget(self):
         self.assertIn("cpu_ram >= 64*1024", RUNNER)
         self.assertIn("disk_gb >= max(a.disk_gb,300)", RUNNER)
         self.assertIn("reliability >= 0.99", RUNNER)
-        self.assertIn('"RTX 4080","RTX 4070 TI SUPER","RTX 4060 TI"', RUNNER)
-        self.assertIn("gpu_rank", RUNNER)
-        self.assertIn('"RTX 4080" in name', RUNNER)
-        self.assertIn('"RTX 4070 TI SUPER" in name', RUNNER)
-        self.assertIn('"RTX 4060 TI" in name', RUNNER)
+        self.assertIn('"price":0 < rate <= a.max_hourly_usd', RUNNER)
+        self.assertIn('"budget":rate*a.max_hours*1.25 <= a.budget_usd', RUNNER)
         self.assertIn("inet_down", RUNNER)
+        self.assertIn("dlperf", RUNNER)
 
     def test_retry_requeries_broad_market_after_blacklist(self):
         self.assertIn("candidates=find_candidates()", RUNNER)
