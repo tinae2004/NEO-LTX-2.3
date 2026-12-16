@@ -1,8 +1,23 @@
 {
   "schema_version": 1,
   "purpose": "Persistent regression ledger for NEO HunyuanVideo 1.5 T2V. Every new fix must add a regression guard before another paid GPU run.",
-  "last_reviewed_run": 91,
+  "last_reviewed_run": 92,
   "known_failures": [
+    {
+      "run": 92,
+      "date": "2026-12-16",
+      "signature": "GPU was destroyed before DeepSeek diagnosis; DeepSeek received no mission, no worker access, and could not recover",
+      "stage": "failure_recovery_and_director_handoff",
+      "root_cause": "The runner deleted the active Vast instance before invoking the advisory-only DeepSeek helper. The helper received only a short error/context string, had no mission briefing, no research tools, no worker action interface, and no structured run dossier. Its finally block also destroyed the worker on every exit.",
+      "fix_or_status": "Implemented a mission-aware DeepSeek Director with NEO mission and operating-contract loading, a structured run dossier, public web/GitHub research and source fetching, audited named GPU operations (health, logs, disk/assets, regression tests, CUDA smoke test, and same-worker generation relaunch), and a recovery handoff. The runner now invokes the Director before final cleanup, passes the current SSH session and shared deadline, and can collect a successfully recovered MP4. Recovery is bounded to the current workflow run; cross-run persistent GPU reconnection is not yet implemented.",
+      "regression_guards": [
+        "test_director_receives_mission_and_full_run_dossier",
+        "test_director_has_research_and_worker_action_tools",
+        "test_director_actions_are_audited_and_no_arbitrary_shell_tool_exists",
+        "test_director_recovery_is_attempted_before_final_gpu_cleanup"
+      ],
+      "status": "director_v1_implemented_validation_pending"
+    },
     {
       "run": 91,
       "date": "2026-11-14",
@@ -107,7 +122,6 @@
     "Never exceed $0.10/hour, $0.50 default total budget, or one-hour runtime defaults/caps.",
     "A host with measured throughput below 65 MB/s must be blacklisted before retry.",
     "A timeout or unavailable speed-test endpoint is inconclusive and must not be permanently blacklisted as slow.",
-    "Destroy the current paid instance before retrying another host.",
     "Retries share the original runtime deadline; do not reset the clock.",
     "Preserve SSH endpoint fallback and verify nvidia-smi before proceeding.",
     "The real Hugging Face download watchdog independently enforces the 65 MB/s rolling throughput floor.",
@@ -116,6 +130,10 @@
     "Search the broad verified/rentable GPU market before applying GPU model, VRAM, system RAM, disk, reliability and price compatibility filters locally.",
     "Vast offer discovery requests up to 1000 results; do not claim complete enumeration beyond the documented API result limit because the bundles endpoint schema exposes limit but no cursor pagination.",
     "After a measured slow host is blacklisted, rerun the same broad market search and select a distinct compatible offer when one is returned.",
-    "GPU RAM and system RAM returned by Vast are MB values; compare 14GB and 48GB requirements as 14*1024 and 48*1024 MB."
+    "GPU RAM and system RAM returned by Vast are MB values; compare 14GB and 48GB requirements as 14*1024 and 48*1024 MB.",
+    "Invoke the DeepSeek Director with the NEO mission, full redacted run dossier, research tools and current-worker operations before any final instance cleanup.",
+    "Do not automatically rent a replacement GPU during ordinary failure recovery; retain the current worker for bounded diagnosis and same-worker recovery.",
+    "Preserve verified model weights, resumable partial downloads, checkpoints and logs while the Director investigates.",
+    "The current implementation's same-worker recovery is bounded to one workflow run and its original deadline; do not claim cross-run persistent instance reconnection until durable worker identity and secure SSH credential lifecycle are implemented."
   ]
 }
