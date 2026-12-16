@@ -1,0 +1,32 @@
+name: NEO Vast Worker Expiry Guard
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: neo-hunyuan-worker-expiry
+  cancel-in-progress: false
+
+jobs:
+  expire-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout Hunyuan worker controller
+        uses: actions/checkout@v4
+        with:
+          ref: hunyuan-t2v-16gb
+      - name: Install cleanup dependency
+        run: python -m pip install requests
+      - name: Enforce original worker expiry
+        env:
+          VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          NEO_WORKER_STATE_BRANCH: hunyuan-t2v-16gb
+        run: python scripts/cleanup_expired_vast_worker.py
