@@ -508,13 +508,21 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
             "the current delivery contains a free English Piper TTS soundtrack muxed to the video. State whether both media streams "
             "are verified, list any failed or missing stages, preserve evidence, and provide the next NEO handoff."
         )
+    phase_briefs = {
+        "acquire": "You own the acquisition stage. Generate the English voice first, research and compare compatible GPU offers, then select and rent exactly one. No worker exists yet; do not call worker tools. Stop without rental if no suitable offer exists.",
+        "preflight": "You own worker preparation and the initial generation launch. Inspect the actual GPU, model assets and process state. Generate the English WAV if missing. Start or recover the generation on this same worker with the named action; the runner only monitors.",
+        "live": "You own live supervision. Inspect current telemetry, logs, progress and assets, research any stall, and decide continue/watch/escalate without duplicating or destroying the running job.",
+        "recovery": "You own same-worker diagnosis and recovery. Inspect the complete evidence, research the root cause, apply a reversible fix and resume only through the shared process contract. Never rent a replacement.",
+        "final_review": "Review only the supplied final artifacts, validation and logs. State exactly what is verified and what remains unproven."
+    }
+    phase_brief = phase_briefs.get(phase, "Take ownership of the assigned NEO stage, use tools as needed, and provide a verified handoff.")
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system + "\n\n=== NEO PERMANENT MISSION ===\n" + mission[:18000] +
          "\n\n=== DIRECTOR OPERATING CONTRACT ===\n" + director[:10000]},
-        {"role": "user", "content": "=== CURRENT RUN DOSSIER AND FAILURE ===\n" + redact(context) +
-         "\n\n=== ORIGINAL ERROR ===\n" + redact(error) +
-         "\n\nTake ownership of diagnosis and recovery. First inspect the worker, prior workflow run histories, logs and model assets, then research the exact error. "
-         "Use tools as needed. Return a detailed report and next-agent handoff."},
+        {"role": "user", "content": "=== CURRENT RUN DOSSIER ===\n" + redact(context) +
+         "\n\n=== ORIGINAL ERROR / TRIGGER ===\n" + redact(error) +
+         "\n\n=== YOUR PHASE ASSIGNMENT ===\n" + phase_brief +
+         "\n\nOwn the assigned stage. Use the available tools, verify every action result, and return a structured report and next-agent handoff."},
     ]
     session = requests.Session()
     session.headers.update({"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
