@@ -560,7 +560,7 @@ PY"""
         # flock is held by the detached wrapper for its entire lifetime.
         wrapper = (
             'exec 9>'+shlex.quote(lock_file)+'; flock -n 9 || { echo HUNYUAN_LOCK_ACQUIRE_FAILED; exit 73; }; '
-            'echo "$" > '+shlex.quote(pid_file)+'; '+script+
+            'printf "%s\\n" "$BASHPID" > '+shlex.quote(pid_file)+'; '+script+
             '; rc=$?; printf "%s\\n" "$rc" > '+shlex.quote(status_file)+'; exit "$rc"'
         )
         launch = (
