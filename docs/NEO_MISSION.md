@@ -122,3 +122,48 @@ The escalation must include the original error, full redacted timeline, research
 ## 9. Truthful implementation status
 
 This brief is a source of mission context, not proof that autonomous execution exists. The Director is not considered operational until mission loading, run-dossier capture, research retrieval, authenticated controller execution, persistent recovery, handoffs, audit logs, and regression tests are implemented and demonstrated end-to-end.
+
+## 10. Immediate Hunyuan 16GB milestone — operator's current priority
+
+This section is the active instruction for the next engineering cycle. It does not replace the permanent mission above.
+
+### Required outcome
+Deliver a verified short-form video-generation path for NEO using the existing HunyuanVideo 1.5 T2V 16GB architecture. The immediate acceptance test is a successfully generated, playable MP4 from the existing workflow, with measured runtime, actual GPU/provider charges, and a complete run report. Do not declare success from a running process, a downloaded checkpoint, or a zero exit code alone: verify that the output file exists, is non-empty, and is playable.
+
+The broader product target is affordable, photorealistic short social videos and cinematic stories, including Zimbabwean/African settings and Shona-language talking-character concepts with convincing speech/lip-sync. Treat audio and lip-sync as a separate integration milestone: this current Hunyuan T2V branch is visual-only unless the code and an end-to-end test prove otherwise. Do not fake speech, claim lip-sync, or silently substitute another model.
+
+### Non-negotiable architecture and GPU selection
+- Keep this branch on the existing HunyuanVideo 1.5 T2V 16GB architecture. Do not replace it with LTX, a 24GB/48GB design, the earlier 1.5B experiment, or a different pipeline.
+- Search the available Vast market broadly and dynamically. Do not hardcode one GPU model; filter offers by the required VRAM class and measured system requirements.
+- Keep the existing compatibility contract: 15–17 GiB VRAM, at least 64 GB system RAM, at least 300 GB disk, reliability at least 99%, and the configured price/runtime/budget limits.
+- Test real network throughput before any large model download. The strict minimum is 65 MB/s. A failed or inconclusive test must not trigger weight downloads.
+- No GPU rental, replacement, destruction, or paid retry without explicit operator approval. A workflow dispatch that provisions a GPU is a paid action; default to CPU-only diagnosis and regression tests first.
+
+### Download, storage, and cost discipline
+- Inspect persistent storage and all existing model files before downloading anything.
+- Reuse verified weights. Resume valid partial files. Never redownload a complete asset because a process restarted or SSH disconnected.
+- Do not spend GPU time while downloading if the architecture can stage and verify assets before generation; clearly report any unavoidable provider-specific bandwidth/storage charges.
+- Print Vast balance/credit telemetry whenever the API supports it: before rental, after rental, during monitoring, and on failure/cleanup. Distinguish account balance from credit fields and do not infer total job cost from two snapshots alone.
+- Never rent a second GPU merely because the first host or workflow failed. Preserve the worker and assets for diagnosis within the approved expiry/deadline.
+
+### Immediate known failure to investigate
+Recent runs showed a 16GB-class RTX 5060 Ti, a 92.59 MB/s network result (above the 65 MB/s threshold), almost no GPU use (0% utilisation and approximately 2 MiB VRAM), then:
+- `HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING`
+- `HUNYUAN_PROCESS_STATE=dead`
+- `HUNYUAN_LOG_META=missing`
+- `HUNYUAN_PROCESS_EXITED_WITHOUT_STATUS`
+
+A strong hypothesis is that the broad `pgrep -af "[r]un_hunyuan_t2v_16gb.sh"` check matches the launcher command itself, falsely concludes a generation process already exists, and skips launching the real process. This is a hypothesis to prove against the exact failed commit and process table, not an established fact. Inspect the actual command lines and runner logic. Also inspect the same pattern in the DeepSeek resume action, which may repeat the same self-match bug.
+
+### Required DeepSeek work order
+1. Read this full mission, `docs/DEEPSEEK_GPU_DIRECTOR.md`, the full failure ledger, the exact failed workflow logs, the exact failed commit's runner, remote generation script, downloader, and regression tests.
+2. Build a chronological stage timeline. State exactly which stages ran and which did not. Separate confirmed facts, likely causes, and unknowns.
+3. Investigate the launcher/process-identity/status-file lifecycle, including shell quoting, nohup/background PID ownership, process matching, trap/exit-code writing, SSH disconnect/reconnect, stale PID/lock files, and status/log paths.
+4. Check whether the supervisor actually receives failures from both manual `workflow_dispatch` runs on `main` and runs on `hunyuan-t2v-16gb`. A supervisor that does not trigger is not a functioning supervisor.
+5. Produce a minimal patch that fixes the proven root cause, adds meaningful regression tests that reproduce the failure (not only source-string checks), and preserves all existing safeguards.
+6. Run CPU-only syntax checks and the complete regression suite before requesting any paid GPU test.
+7. For any proposed paid test, state the exact GPU requirements, network threshold, budget, hourly cap, duration, persistent-volume plan, expected bandwidth/storage charges, and why the test cannot be validated for free. Wait for explicit operator approval.
+8. After an approved test, verify generation end-to-end and report the MP4, logs, actual balance/cost telemetry, and next stage. Never claim success without artifacts and evidence.
+
+### Required report format
+Return: (A) confirmed facts, (B) root cause with exact code/log evidence, (C) unknowns, (D) files and minimal patch, (E) regression tests and results, (F) expected spend and approval gate, (G) exact next action, and (H) structured handoff. Do not merely tell the operator to rerun the same workflow.
