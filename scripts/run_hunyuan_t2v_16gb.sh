@@ -122,8 +122,18 @@ try:
     arch_list = torch.cuda.get_arch_list()
     print(f"GPU_COMPUTE_CAPABILITY={capability}", flush=True)
     print(f"PYTORCH_ARCH_LIST={','.join(arch_list)}", flush=True)
-    if capability not in arch_list:
-        raise RuntimeError(f"PyTorch {torch.__version__} has no native kernel for {capability}; refusing GPU generation.")
+    # CUDA cubins are binary-compatible within the same compute-capability
+    # major version. For Ada sm_89, an sm_86 cubin is valid; requiring the
+    # literal string "sm_89" incorrectly rejects otherwise usable PyTorch builds.
+    compiled_sms = {
+        int(item.split("_", 1)[1])
+        for item in arch_list
+        if item.startswith("sm_") and item.split("_", 1)[1].isdigit()
+    }
+    compatible_sms = [value for value in compiled_sms if value // 10 == major and value % 10 <= minor]
+    if not compatible_sms:
+        raise RuntimeError(f"PyTorch {torch.__version__} has no same-major compatible CUDA cubin for {capability}; refusing GPU generation.")
+    print(f"PYTORCH_COMPATIBLE_CUBIN=sm_{max(compatible_sms)} for {capability}", flush=True)
     probe = torch.randn((128, 128), device="cuda", dtype=torch.float16)
     _ = probe @ probe
     torch.cuda.synchronize()
@@ -179,8 +189,14 @@ if not torch.cuda.is_available():
     raise SystemExit("ERROR: CUDA is still unavailable after dependency setup.")
 major, minor = torch.cuda.get_device_capability(0)
 capability = f"sm_{major}{minor}"
-if capability not in torch.cuda.get_arch_list():
-    raise SystemExit(f"ERROR: PyTorch has no native kernels for {capability}.")
+compiled_sms = {
+    int(item.split("_", 1)[1])
+    for item in torch.cuda.get_arch_list()
+    if item.startswith("sm_") and item.split("_", 1)[1].isdigit()
+}
+compatible_sms = [value for value in compiled_sms if value // 10 == major and value % 10 <= minor]
+if not compatible_sms:
+    raise SystemExit(f"ERROR: PyTorch has no same-major compatible CUDA cubin for {capability}.")
 x = torch.randn((128, 128), device="cuda", dtype=torch.float16)
 _ = x @ x
 torch.cuda.synchronize()
