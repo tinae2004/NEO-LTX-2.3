@@ -2,9 +2,9 @@ name: NEO Independent DeepSeek Supervisor
 
 on:
   workflow_run:
-    workflows: ["NEO Hunyuan T2V - 16GB GPU Marketplace"]
+    workflows: ["NEO Hunyuan T2V - 16GB GPU Marketplace", "NEO Hunyuan T2V - 16GB RTX"]
     types: [completed]
-    branches: [hunyuan-t2v-16gb]
+    branches: [main, hunyuan-t2v-16gb]
 
 permissions:
   actions: read
@@ -106,8 +106,8 @@ jobs:
               mission_path = Path("docs/NEO_MISSION.md")
               director_path = Path("docs/DEEPSEEK_GPU_DIRECTOR.md")
               ledger_path = Path("hunyuan-failure-ledger.json")
-              mission = mission_path.read_text(errors="replace") if mission_path.exists() else "Mission file missing."
-              director = director_path.read_text(errors="replace") if director_path.exists() else "Director policy file missing."
+              mission = mission_path.read_text(errors="replace") if mission_path.exists() else "NEO mission: Build affordable reliable AI video production with cinematic continuity, African-rooted creativity, transparent usage-based GPU costs, and strict cost discipline. Active task: preserve existing HunyuanVideo 1.5 T2V 16GB architecture; never switch to LTX or another VRAM class. Dynamically search compatible GPUs, require 15-17GiB VRAM, >=64GB RAM, >=300GB disk, >=99% reliability, and network >=65MB/s before downloads. Inspect persistent storage and verified/partial assets first; reuse weights. Report Vast balance/credit accurately. No GPU rental/replacement/destruction/paid retry without explicit operator approval. Broader goal includes photorealistic short videos and Shona-speaking characters with real lip-sync; current T2V path is visual-only unless proven otherwise. Recent evidence: RTX 5060 Ti, 92.59MB/s, GPU 0% / ~2MiB, then HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING, dead process, missing log, HUNYUAN_PROCESS_EXITED_WITHOUT_STATUS. Prove or reject pgrep self-match hypothesis from exact source/logs."
+              director = director_path.read_text(errors="replace") if director_path.exists() else "DeepSeek must inspect exact run timeline, complete logs, runner, generation script, downloader, resume action, tests and failure ledger. Investigate process identity, pgrep self-match, nohup/PID/status/trap lifecycle, stale locks, SSH reconnect, and log persistence. Separate facts, hypotheses and unknowns. Produce minimal patch and reproducible regression tests; run CPU-only syntax/tests first. Verify supervisor triggers on main manual dispatch and Hunyuan branch. No paid GPU actions without explicit approval. Never claim edits/tests/generation not performed. If no repository-write tool exists, return a complete diff. Report evidence, tests, spend gate and handoff."
               ledger = ledger_path.read_text(errors="replace") if ledger_path.exists() else "No failure ledger found."
               prompt = (
                   "Analyze this completed failed/cancelled NEO Hunyuan 16GB workflow. "
