@@ -158,6 +158,15 @@ Recent runs showed a 16GB-class RTX 5060 Ti, a 92.59 MB/s network result (above 
 
 A strong hypothesis is that the broad `pgrep -af "[r]un_hunyuan_t2v_16gb.sh"` check matches the launcher command itself, falsely concludes a generation process already exists, and skips launching the real process. This is a hypothesis to prove against the exact failed commit and process table, not an established fact. Inspect the actual command lines and runner logic. Also inspect the same pattern in the DeepSeek resume action, which may repeat the same self-match bug.
 
+### DeepSeek production authority — current implementation contract
+
+For an explicitly approved production workflow dispatch, DeepSeek is the production operator rather than a passive adviser:
+- Before a fresh GPU rental, DeepSeek chooses the spoken English dialogue and free Piper English voice, generates and verifies the WAV, searches the live Vast market, compares compatible RTX Ti 16GB offers, and rents exactly one selected offer through the controller.
+- After boot, source transfer, credentials transfer and the measured 65 MB/s network admission test, DeepSeek inspects the worker and launches the initial Hunyuan stage through the named GPU action. The runner only verifies the handoff and monitors the same PID, lock, log and exit-status files; it must not launch a duplicate.
+- On a persistent-worker reconnect, DeepSeek generates the new run's English WAV during preflight and decides whether to continue, start or recover the existing same-worker generation.
+- DeepSeek may research upstream model and audio/lip-sync options and choose safe implementation steps, but it must not claim baboon/animal lip-sync unless a compatible method is actually run and audiovisually verified. A muxed English soundtrack is not lip-sync.
+- The controller, not the model, enforces the approved hourly/total/runtime caps, 16GB architecture, one-rental limit, no secret access, no destructive storage operations, and no GPU replacement/destruction. These are hard financial and security boundaries, not technical decisions delegated to the runner.
+
 ### Required DeepSeek work order
 1. Read this full mission, `docs/DEEPSEEK_GPU_DIRECTOR.md`, the full failure ledger, the exact failed workflow logs, the exact failed commit's runner, remote generation script, downloader, and regression tests.
 2. Build a chronological stage timeline. State exactly which stages ran and which did not. Separate confirmed facts, likely causes, and unknowns.
