@@ -23,7 +23,7 @@ def main():
     p.add_argument("--output-dir",default="hunyuan-output")
     a=p.parse_args()
     if not (0<a.max_hourly_usd<=0.20 and 0<a.budget_usd<=1.00 and 0.25<=a.max_hours<=1.0):
-        raise SystemExit("Safety cap: hourly <= $0.75, total GPU budget <= $2.00, runtime 0.25-1.0 hour.")
+        raise SystemExit("Safety cap: hourly <= $0.20, total GPU budget <= $1.00, runtime 0.25-1.0 hour.")
     if a.max_hourly_usd*a.max_hours*1.25>a.budget_usd:
         raise SystemExit("Budget does not cover hourly cap x runtime plus 25% reserve.")
     deadline=float(os.environ.get("NEO_GPU_DEADLINE_MONOTONIC", "0") or 0)
@@ -53,6 +53,10 @@ def main():
     # is supplied only through the NEO_GPU_SSH_PRIVATE_KEY Actions secret.
     persistent_key = os.environ.get("NEO_GPU_SSH_PRIVATE_KEY", "").strip()
     persistent_mode = bool(persistent_key)
+    if not persistent_mode:
+        raise SystemExit("NEO_GPU_SSH_PRIVATE_KEY is required: refusing an ephemeral worker because this production run must preserve weights and stage state across recovery.")
+    if not state_repo or not gh_token:
+        raise SystemExit("GITHUB_REPOSITORY and GITHUB_TOKEN are required to persist the worker identity safely.")
     state_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     state_branch = os.environ.get("GITHUB_REF_NAME", "hunyuan-t2v-16gb")
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
@@ -241,7 +245,7 @@ def main():
             f"VAST_MARKET_SEARCH_COMPLETE returned_offers={len(offers)} "
             f"compatible_offers={len(found)} rejected_by_filter={json.dumps(rejected,sort_keys=True)} "
             f"blacklisted_filtered={skipped} attempted_filtered={transient_skipped} "
-            f"search_limit=1000 gpu_class=all_vendors_all_models_16GB_vram_only",
+            f"search_limit=1000 gpu_class=verified_RTX_Ti_16GB_only",
             flush=True
         )
         return found
@@ -871,8 +875,12 @@ PY"""
                 clear_worker_state()
             preserve_instance = False
             return 0
-        print("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; destroying the failed worker now to stop further GPU billing. Partial local-disk assets will not survive this cleanup.",flush=True)
-        preserve_instance = False
+        if persistent_mode and instance is not None:
+            preserve_instance = True
+            print("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; preserving the same RTX Ti worker, verified weights, partial downloads and logs until its original fixed expiry. Re-dispatch may resume on this worker; no replacement GPU is rented.",flush=True)
+        else:
+            preserve_instance = False
+            print("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; no persistent worker credentials are available, so the worker will be destroyed to prevent unbounded billing.",flush=True)
         raise
     finally:
         if instance is not None and not preserve_instance:
