@@ -156,6 +156,12 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
             "[ -f \"$f\" ] && { echo ===$f===; tail -n 160 \"$f\"; }; done",
             45,
         ),
+        "gpu_generation_status": (
+            "if [ -f /tmp/neo-hunyuan-director.exit ]; then echo DIRECTOR_EXIT_CODE=\$(cat /tmp/neo-hunyuan-director.exit); else echo DIRECTOR_GENERATION_RUNNING; fi; "
+            "tail -n 100 /tmp/neo-hunyuan-director.log 2>/dev/null || true; "
+            "find /workspace/neo-data/outputs/hunyuan -maxdepth 1 -type f -name '*.mp4' -printf '%s %p\\n' 2>/dev/null | head -n 10",
+            60,
+        ),
         "gpu_disk_assets": (
             "echo '[MODEL ASSETS]'; find /workspace/neo-data/models/hunyuanvideo15/ckpts -maxdepth 4 -type f "
             "-printf '%s %p\\n' 2>/dev/null | head -n 120; "
@@ -205,6 +211,7 @@ TOOLS = [
         for name, description in [
             ("gpu_health", "Inspect GPU, CUDA driver status, disk, memory and processes on the current rented worker."),
             ("gpu_logs", "Read the current remote generation logs and exit markers."),
+            ("gpu_generation_status", "Check whether a Director-launched generation is still running, read its exit code and inspect available MP4 outputs."),
             ("gpu_disk_assets", "Inventory model assets and resumable partial downloads without deleting anything."),
             ("gpu_run_regression_tests", "Run the repository Hunyuan regression tests on the current worker."),
             ("gpu_cuda_smoke", "Run a bounded CUDA tensor smoke test on the current worker."),
