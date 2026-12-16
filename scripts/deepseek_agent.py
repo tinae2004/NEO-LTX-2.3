@@ -164,11 +164,11 @@ def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
     key = os.environ.get("VAST_API_KEY", "").strip()
     if not key:
         raise RuntimeError("VAST_API_KEY unavailable.")
-    hourly = float(os.environ.get("NEO_MAX_HOURLY_USD", "0.20"))
+    hourly = float(os.environ.get("NEO_MAX_HOURLY_USD", "0.15"))
     budget = float(os.environ.get("NEO_BUDGET_USD", "1.00"))
     hours = float(os.environ.get("NEO_MAX_HOURS", "1.0"))
     disk = int(os.environ.get("NEO_DISK_GB", "300"))
-    if not (0 < hourly <= 0.20 and 0 < budget <= 1.0 and 0 < hours <= 1.0 and disk >= 300):
+    if not (0 < hourly <= 0.15 and 0 < budget <= 1.0 and 0 < hours <= 1.0 and disk >= 300):
         raise ValueError("Acquisition limits exceed approved NEO RTX Ti 16GB policy.")
     response = requests.post(VAST_API + "/bundles/", json={
         "num_gpus":{"eq":1}, "verified":{"eq":True}, "rentable":{"eq":True},
@@ -262,7 +262,7 @@ def vast_rent_selected_offer(args: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Offer ID was not returned by this session's compatible-market search.")
     rate = float(offer.get("dph_total",offer.get("dph",0)) or 0)
     budget = float(os.environ.get("NEO_BUDGET_USD","1.00"))
-    hourly_cap = float(os.environ.get("NEO_MAX_HOURLY_USD","0.20"))
+    hourly_cap = float(os.environ.get("NEO_MAX_HOURLY_USD","0.15"))
     hours = float(os.environ.get("NEO_MAX_HOURS","1.0"))
     if rate <= 0 or rate > hourly_cap or rate*hours*1.25 > budget:
         raise ValueError("Selected offer exceeds approved spending limits.")
