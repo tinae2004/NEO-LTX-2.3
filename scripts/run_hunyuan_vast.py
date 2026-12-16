@@ -273,7 +273,7 @@ def main():
         run(["vastai","set","api-key",key],env=env)
         kp=temp/"key"
         if persistent_mode:
-            kp.write_text(persistent_key + "\\n", encoding="utf-8")
+            kp.write_text(persistent_key + "\n", encoding="utf-8")
             kp.chmod(0o600)
             pub = run(["ssh-keygen","-y","-f",str(kp)],capture_output=True).stdout.strip()
             if not pub:
@@ -337,7 +337,7 @@ def main():
             preserve_instance = True
             print(f"PERSISTENT_WORKER_STATE_SAVED instance={instance} expires_at_epoch={expires_at:.0f}", flush=True)
         rate=float(selected.get("dph_total",selected.get("dph")))
-        print(f"RENTED instance={instance} gpu={selected.get('gpu_name')} hourly_usd={rate:.4f}",flush=True)
+        print(f"GPU_WORKER_ACTIVE instance={instance} gpu={selected.get('gpu_name')} hourly_usd={rate:.4f} reused={bool(existing_state)}",flush=True)
         log_vast_balance("after_rental", force=True)
         print(f"GPU_RUNTIME_DEADLINE_SECONDS={max(0,deadline-time.monotonic()):.0f} remaining (shared across retries, boot, SSH, setup, downloads, generation and transfer)",flush=True)
         def get_instance():
