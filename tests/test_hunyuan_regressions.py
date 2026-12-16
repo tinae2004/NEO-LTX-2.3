@@ -147,5 +147,40 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertTrue(any("65 MB/s" in rule for rule in LEDGER["invariants"]))
 
 
+    def test_director_receives_mission_and_full_run_dossier(self):
+        self.assertIn('"--mission", "docs/NEO_MISSION.md"', RUNNER)
+        self.assertIn('"github_run_id"', RUNNER)
+        self.assertIn('"instance_id"', RUNNER)
+        self.assertIn('"model_asset_path"', RUNNER)
+        self.assertIn('"remaining_runtime_seconds"', RUNNER)
+
+    def test_director_has_research_and_worker_action_tools(self):
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        self.assertIn("research_web", agent)
+        self.assertIn("research_github", agent)
+        self.assertIn("research_run_history", agent)
+        self.assertIn("fetch_source", agent)
+        self.assertIn("gpu_health", agent)
+        self.assertIn("gpu_run_regression_tests", agent)
+        self.assertIn("gpu_resume_generation", agent)
+
+    def test_director_actions_are_audited_and_no_arbitrary_shell_tool_exists(self):
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        self.assertIn("neo-director-audit.jsonl", agent)
+        self.assertIn("execute_gpu_action", agent)
+        self.assertNotIn('"gpu_shell"', agent)
+        self.assertNotIn('"run_shell"', agent)
+
+    def test_director_recovery_is_attempted_before_final_gpu_cleanup(self):
+        self.assertLess(RUNNER.index("NEO_DIRECTOR_TAKING_CONTROL"), RUNNER.index("DESTROYING_INSTANCE="))
+        self.assertIn("NEO_DIRECTOR_RECOVERY_SUCCESS", RUNNER)
+        self.assertIn("preserve verified model weights", (ROOT / "docs/NEO_MISSION.md").read_text().lower())
+
+    def test_director_can_retrieve_previous_workflow_history(self):
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        self.assertIn("/actions/workflows/hunyuan-t2v-16gb.yml/runs", agent)
+        self.assertIn("actions: read", WORKFLOW)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
