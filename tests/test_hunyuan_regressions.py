@@ -189,5 +189,25 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("two same-worker generation attempts", agent)
 
 
+    def test_persistent_worker_requires_stable_secret_and_reuses_saved_instance(self):
+        self.assertIn("NEO_GPU_SSH_PRIVATE_KEY", RUNNER)
+        self.assertIn("read_worker_state()", RUNNER)
+        self.assertIn("PERSISTED_WORKER_RECONNECT", RUNNER)
+        self.assertIn("PERSISTENT_WORKER_KEY_MISSING", RUNNER)
+        self.assertIn("PERSISTENT_WORKER_STATE_SAVED", RUNNER)
+        self.assertIn("PERSISTENT_WORKER_RETAINED", RUNNER)
+        self.assertIn("clear_worker_state()", RUNNER)
+
+    def test_persistent_worker_has_fixed_expiry_cleanup(self):
+        cleanup = (ROOT / "scripts/cleanup_expired_vast_worker.py").read_text()
+        expiry_workflow = (ROOT / ".github/workflows/neo-vast-worker-expiry.yml").read_text()
+        self.assertIn("expires_at_epoch", RUNNER)
+        self.assertIn("expires_at_epoch", cleanup)
+        self.assertIn("WORKER_EXPIRY_REACHED", cleanup)
+        self.assertIn("WORKER_TERMINATION_VERIFY", cleanup)
+        self.assertIn('cron: "*/5 * * * *"', expiry_workflow)
+        self.assertIn("EXPIRED_WORKER_TERMINATED_AND_STATE_CLEARED", cleanup)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
