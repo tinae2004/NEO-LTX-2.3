@@ -432,12 +432,15 @@ def main():
                 detail=(probe.stderr or probe.stdout or "SSH not ready").strip().replace("\n"," ")[:300]
                 stage(f"SSH_ENDPOINT_REJECTED source={source} exit_code={probe.returncode} detail={detail}")
             return None,None
-        # Do not trust the Vast status label alone: some hosts remain "loading"
-        # after SSH and the GPU are already usable. Probe SSH/NVIDIA in parallel
-        # with status polling and accept a verified GPU as the readiness signal.
-        ready_deadline=min(deadline,time.monotonic()+1200)
+        # SSH startup is a transient condition, not a fatal step. Keep retrying
+        # the SAME rented worker with a progressively longer backoff until the
+        # already-approved rental deadline. Each retry refreshes Vast status and
+        # the SSH endpoint; no replacement rental or model download is triggered.
+        ready_deadline=deadline
         ssh_base=None
         last_status=""
+        ssh_retry_delays=(60,120,300,600)
+        ssh_retry_index=0
         while time.monotonic()<ready_deadline:
             st=get_instance()
             actual=str(st.get("actual_status") or "").lower()
@@ -456,7 +459,7 @@ def main():
             },sort_keys=True,default=str))
             if status in ("dead","error","exited","deleted","stopped"):
                 raise RuntimeError(f"Instance failed: actual_status={actual} status={generic} cur_state={cur}")
-            stage("SSH_ENDPOINT_DISCOVERY")
+            stage("SSH_ENDPOINT_DISCOVERY_REFRESH")
             try:
                 candidate,probe_output=discover_ssh(st)
                 if candidate:
@@ -464,15 +467,18 @@ def main():
                     stage("GPU_READY_SSH_AND_NVIDIA_VERIFIED status_label="+status)
                     print(probe_output,flush=True)
                     break
-                stage("SSH_ENDPOINTS_NOT_READY_YET")
+                stage("SSH_ENDPOINTS_NOT_READY_YET; same worker retained")
             except subprocess.TimeoutExpired:
-                stage("SSH_PROBE_TIMEOUT; continuing boot checks")
+                stage("SSH_PROBE_TIMEOUT; same worker retained")
             except Exception as probe_error:
-                stage(f"SSH_PROBE_ERROR {type(probe_error).__name__}: {probe_error}")
-            stage("WAITING_FOR_GPU_READINESS next_check_seconds=10")
-            time.sleep(min(10,remaining_seconds("GPU boot and SSH readiness wait")))
+                stage(f"SSH_PROBE_ERROR {type(probe_error).__name__}: {probe_error}; same worker retained")
+            delay=ssh_retry_delays[min(ssh_retry_index,len(ssh_retry_delays)-1)]
+            ssh_retry_index=min(ssh_retry_index+1,len(ssh_retry_delays)-1)
+            left=remaining_seconds("GPU boot and SSH readiness wait")
+            stage(f"SSH_RETRY_SCHEDULED attempt={ssh_retry_index} next_check_seconds={min(delay,left):.0f} backoff_seconds={delay}; refreshing provider state and endpoint on next attempt")
+            time.sleep(min(delay,left))
         if not ssh_base:
-            raise TimeoutError("GPU did not pass SSH plus nvidia-smi readiness before the startup limit or one-hour rental deadline.")
+            raise TimeoutError("Approved GPU rental deadline reached before SSH plus nvidia-smi became ready; no replacement GPU was rented and no model weights were downloaded.")
         # Benchmark before source transfer/model download: four concurrent 16 MiB streams.
         # Each of three endpoint attempts is bounded to about six seconds.
         print("STARTING_PRE_DOWNLOAD_SPEED_TEST threshold_MBps=65 max_total_bytes=67108864 endpoints=3",flush=True)
@@ -668,13 +674,25 @@ PY"""
         last_activity_monotonic = time.monotonic()
         last_director_check = 0.0
         no_progress_limit_seconds = 300
+        reconnect_delays=(60,120,300,600)
+        reconnect_retry_index=0
         while True:
             remaining=remaining_seconds("remote dependency installation, model downloads and video generation")
             log_vast_balance("generation_monitor")
             if not ssh_base:
-                print("SSH_ENDPOINT_UNAVAILABLE; retrying discovery without restarting remote job.",flush=True)
-                time.sleep(min(10,remaining_seconds("SSH reconnect wait")))
-                ssh_base,probe_output=discover_ssh(get_instance())
+                delay=reconnect_delays[min(reconnect_retry_index,len(reconnect_delays)-1)]
+                reconnect_retry_index=min(reconnect_retry_index+1,len(reconnect_delays)-1)
+                print(f"SSH_ENDPOINT_UNAVAILABLE attempt={reconnect_retry_index} next_check_seconds={delay}; refreshing same-worker provider state and endpoint; remote generation remains detached.",flush=True)
+                time.sleep(min(delay,remaining_seconds("SSH reconnect wait")))
+                current=get_instance()
+                actual=str(current.get("actual_status") or "").lower()
+                generic=str(current.get("status") or "").lower()
+                cur=str(current.get("cur_state") or "").lower()
+                if (actual or generic or cur) in ("dead","error","exited","deleted","stopped"):
+                    raise RuntimeError(f"Same worker entered terminal provider state during SSH reconnect: actual_status={actual} status={generic} cur_state={cur}")
+                ssh_base,probe_output=discover_ssh(current)
+                if ssh_base:
+                    reconnect_retry_index=0
                 continue
             poll_cmd=(
                 'echo "[GPU_TELEMETRY]"; nvidia-smi --query-gpu=name,utilization.gpu,utilization.memory,memory.used,memory.total,temperature.gpu,power.draw --format=csv,noheader 2>&1; '
@@ -690,13 +708,21 @@ PY"""
             poll=run(list(ssh_base)+["bash -lc "+shlex.quote(poll_cmd)],env=env,capture_output=True,
                      timeout=min(45,remaining),check=False)
             if poll.returncode:
-                print(f"SSH_POLL_DISCONNECTED exit_code={poll.returncode}; remote GPU job remains detached; reconnecting.",flush=True)
-                time.sleep(min(10,remaining_seconds("SSH reconnect wait")))
-                ssh_base,probe_output=discover_ssh(get_instance())
-                if not ssh_base:
-                    print("SSH_RECONNECT_PENDING; retrying without restarting model download.",flush=True)
-                    time.sleep(min(10,remaining_seconds("SSH reconnect wait")))
-                    continue
+                delay=reconnect_delays[min(reconnect_retry_index,len(reconnect_delays)-1)]
+                reconnect_retry_index=min(reconnect_retry_index+1,len(reconnect_delays)-1)
+                print(f"SSH_POLL_DISCONNECTED exit_code={poll.returncode}; remote GPU job remains detached; retry={reconnect_retry_index} next_check_seconds={delay}.",flush=True)
+                time.sleep(min(delay,remaining_seconds("SSH reconnect wait")))
+                current=get_instance()
+                actual=str(current.get("actual_status") or "").lower()
+                generic=str(current.get("status") or "").lower()
+                cur=str(current.get("cur_state") or "").lower()
+                if (actual or generic or cur) in ("dead","error","exited","deleted","stopped"):
+                    raise RuntimeError(f"Same worker entered terminal provider state during SSH reconnect: actual_status={actual} status={generic} cur_state={cur}")
+                ssh_base,probe_output=discover_ssh(current)
+                if ssh_base:
+                    reconnect_retry_index=0
+                else:
+                    print("SSH_RECONNECT_PENDING; same worker retained; no new download or generation launch.",flush=True)
                 continue
             output=poll.stdout or ""
             print(output,flush=True)
