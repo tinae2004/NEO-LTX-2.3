@@ -114,6 +114,46 @@ def research_github(query: str) -> dict[str, Any]:
     }
 
 
+
+def research_run_history() -> dict[str, Any]:
+    """Retrieve recent NEO Hunyuan workflow runs and their step histories using the Actions read token."""
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if not token or not repo:
+        raise RuntimeError("GITHUB_TOKEN or GITHUB_REPOSITORY is unavailable; cannot read previous workflow history.")
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "NEO-Director"}
+    base = f"https://api.github.com/repos/{repo}"
+    runs_response = requests.get(
+        base + "/actions/workflows/hunyuan-t2v-16gb.yml/runs",
+        params={"per_page": 5}, headers=headers, timeout=25,
+    )
+    runs_response.raise_for_status()
+    result = []
+    for run in runs_response.json().get("workflow_runs", [])[:5]:
+        run_id = run.get("id")
+        jobs_response = requests.get(
+            base + f"/actions/runs/{run_id}/jobs",
+            params={"per_page": 30}, headers=headers, timeout=25,
+        )
+        jobs_response.raise_for_status()
+        jobs = []
+        for job in jobs_response.json().get("jobs", []):
+            jobs.append({
+                "name": job.get("name"), "status": job.get("status"),
+                "conclusion": job.get("conclusion"),
+                "steps": [{"name": step.get("name"), "status": step.get("status"),
+                           "conclusion": step.get("conclusion")} for step in job.get("steps", [])],
+            })
+        result.append({
+            "run_id": run_id, "run_number": run.get("run_number"),
+            "attempt": run.get("run_attempt"), "event": run.get("event"),
+            "status": run.get("status"), "conclusion": run.get("conclusion"),
+            "created_at": run.get("created_at"), "head_sha": run.get("head_sha"),
+            "html_url": run.get("html_url"), "jobs": jobs,
+        })
+    return {"repository": repo, "recent_runs": result}
+
+
 def fetch_source(url: str) -> dict[str, str]:
     parsed = urlparse(url)
     if parsed.scheme != "https" or not parsed.netloc:
@@ -205,6 +245,7 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
 TOOLS = [
     {"type": "function", "function": {"name": "research_web", "description": "Search the public web for technical documentation, model cards, release notes and troubleshooting evidence. Return result URLs and snippets.", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "research_github", "description": "Search GitHub issues and pull requests for matching bugs, fixes and upstream evidence.", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "research_run_history", "description": "Retrieve the last five NEO Hunyuan GitHub Actions runs, job statuses and ordered step histories using the workflow token.", "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "fetch_source", "description": "Fetch the full readable text of a public HTTPS technical source URL.", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"], "additionalProperties": False}}},
     *[
         {"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": ({"prompt": {"type": "string"}} if name == "gpu_resume_generation" else {}), "required": (["prompt"] if name == "gpu_resume_generation" else []), "additionalProperties": False}}}
@@ -231,7 +272,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
     system = (
         "You are the NEO Director, powered by DeepSeek. Your first responsibility is to understand the full NEO mission. "
         "You are not a passive error explainer: investigate, research, direct the current worker, verify recovery, and hand off "
-        "the next stage. Use the research tools for broad evidence gathering and fetch full sources. Never pretend a tool action "
+        "the next stage. Use the research tools for broad evidence gathering, retrieve prior NEO Actions run histories, and fetch full sources. Never pretend a tool action "
         "succeeded unless its result confirms it. Separate facts, hypotheses, and unknowns. Review the full run timeline and "
         "previous attempts before choosing a fix. Avoid repeating failed actions without new evidence. Prefer the same GPU worker; "
         "preserve model weights, partial downloads, checkpoints and logs. The worker actions are operationally powerful but "
@@ -273,7 +314,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                 args = json.loads(fn.get("arguments") or "{}")
                 if not isinstance(args, dict):
                     raise ValueError("Tool arguments must be a JSON object.")
-                if name in {"research_web", "research_github", "fetch_source"}:
+                if name in {"research_web", "research_github", "research_run_history", "fetch_source"}:
                     if name == "research_web":
                         result: Any = research_web(args["query"])
                     elif name == "research_github":
