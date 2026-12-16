@@ -303,6 +303,15 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
             "Do not rent, replace, stop, destroy, or change the worker. Report blockers clearly with evidence URLs "
             "and provide the next stage handoff. Keep all verified assets and partial downloads."
         )
+    elif phase == "live":
+        system += (
+            "\\n\\nLIVE DIRECTOR PHASE: The Hunyuan process is already running on the approved worker. "
+            "You are the active monitoring director: inspect health, generation status, logs and disk assets; "
+            "research any suspicious stall or error; compare current evidence with prior attempts; and issue a "
+            "clear continue/watch/escalate decision. Do not launch a second generation, kill a process, rent or "
+            "destroy a GPU, delete assets, or change spending limits while the original process is alive. "
+            "If the process has failed, report the evidence so the orchestrator can invoke bounded recovery."
+        )
     elif phase == "final_review":
         system += (
             "\\n\\nFINAL REVIEW PHASE: The GPU work and media assembly have finished. Review the supplied run manifest, "
@@ -357,6 +366,10 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                         "gpu_disk_assets", "gpu_run_regression_tests", "gpu_cuda_smoke"
                     }:
                         raise RuntimeError("Preflight is read-only on the worker; generation launch belongs to the orchestrator.")
+                    if phase == "live" and name not in {
+                        "gpu_health", "gpu_logs", "gpu_generation_status", "gpu_disk_assets"
+                    }:
+                        raise RuntimeError("Live monitoring cannot start/restart generation or run competing GPU workloads.")
                     if phase == "final_review":
                         raise RuntimeError("Final review has no GPU access; review the supplied completed run evidence only.")
                     if ssh is None:
@@ -389,7 +402,7 @@ def main() -> int:
     parser.add_argument("--context", default="")
     parser.add_argument("--mission", default="docs/NEO_MISSION.md")
     parser.add_argument("--ssh-command-json", default="")
-    parser.add_argument("--phase", choices=("preflight", "recovery", "final_review"), default="recovery")
+    parser.add_argument("--phase", choices=("preflight", "live", "recovery", "final_review"), default="recovery")
     args = parser.parse_args()
     try:
         ssh = json.loads(args.ssh_command_json) if args.ssh_command_json else None
