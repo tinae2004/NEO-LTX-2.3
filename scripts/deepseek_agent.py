@@ -178,7 +178,21 @@ def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
     response.raise_for_status()
     offers = response.json().get("offers", [])
     VAST_CANDIDATES = {}
-    rejected = {k:0 for k in ("gpu","vram","ram","disk","reliability","price","budget","availability")}
+    blacklist_path = Path("gpu-host-blacklist.json")
+    blacklist_data = json.loads(blacklist_path.read_text(encoding="utf-8")) if blacklist_path.exists() else {"hosts":[]}
+    blocked_hosts = blacklist_data.get("hosts",[])
+    def is_blacklisted_offer(offer: dict[str, Any]) -> bool:
+        geo = offer.get("geolocation") or offer.get("location") or {}
+        if not isinstance(geo,dict): geo={"raw":str(geo)}
+        machine = str(offer.get("machine_id") or "")
+        host = str(offer.get("host_id") or "")
+        fingerprint = "|".join([machine,host,str(geo.get("country","")),str(geo.get("region","")),
+            str(geo.get("city","")),str(offer.get("gpu_name","")),str(offer.get("cpu_name","")),
+            str(offer.get("cpu_arch",""))])
+        return any((machine and x.get("machine_id")==machine) or
+            (host and x.get("host_id")==host) or (fingerprint and x.get("fingerprint")==fingerprint)
+            for x in blocked_hosts)
+    rejected = {k:0 for k in ("gpu","vram","ram","disk","reliability","price","budget","availability","blacklisted")}
     eligible = []
     for offer in offers:
         name = str(offer.get("gpu_name","")).upper()
@@ -197,6 +211,9 @@ def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
             if not passed:
                 rejected[key_name] += 1
         if not all(checks.values()):
+            continue
+        if is_blacklisted_offer(offer):
+            rejected["blacklisted"] += 1
             continue
         offer_id = str(offer.get("id",""))
         if offer_id:
