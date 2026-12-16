@@ -109,7 +109,10 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("HUNYUAN_PROCESS_STATE=alive", RUNNER)
         self.assertIn("SSH_POLL_DISCONNECTED", RUNNER)
         self.assertIn("SSH_RECONNECT_PENDING", RUNNER)
-        self.assertIn("without restarting model download", RUNNER)
+        self.assertIn("remote GPU job remains detached", RUNNER)
+        self.assertIn("NEO_RUNNER_MONITOR_ONLY=true", RUNNER)
+        self.assertIn("reconnect_retry_index", RUNNER)
+        self.assertNotIn("snapshot_download(", DOWNLOADER)
 
     def test_remote_monitor_checks_real_process_and_detects_missing_pid(self):
         self.assertIn("HUNYUAN_PROCESS_STATE=alive", RUNNER)
