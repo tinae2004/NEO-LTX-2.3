@@ -294,37 +294,35 @@ def main():
                 clear_worker_state()
                 raise RuntimeError(f"PERSISTED_WORKER_NOT_REUSABLE status={state_status or 'missing'}; state cleared; operator must dispatch a new rental.")
         else:
-        # Vast offers are ephemeral: refresh the market when an ask disappears.
-        for refresh_round in range(5):
-            if refresh_round:
-                print(f"REFRESHING_VAST_OFFERS round={refresh_round+1}/5",flush=True)
-                candidates=find_candidates()
-            if not candidates:
-                break
-            for _,__,offer in candidates:
-                offer_id=str(offer.get("id",""))
-                if not offer_id or offer_id in attempted:
-                    continue
-                attempted.add(offer_id)
-                try:
-                    resp=api("PUT",f"/asks/{int(offer_id)}/",{
-                        "image":"pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime","label":"NEO-Hunyuan-T2V-16GB",
-                        "disk":a.disk_gb,"runtype":"ssh_direct","cancel_unavail":True})
-                    instance=resp.get("new_contract")
-                    if instance is None: raise RuntimeError(f"Rental response missing instance id: {resp}")
-                    selected=offer
+            # Vast offers are ephemeral: refresh the market when an ask disappears.
+            for refresh_round in range(5):
+                if refresh_round:
+                    print(f"REFRESHING_VAST_OFFERS round={refresh_round+1}/5",flush=True)
+                    candidates=find_candidates()
+                if not candidates:
                     break
-                except Exception as e:
-                    last=e; print(f"Offer {offer_id} failed: {e}",flush=True)
-                    message=str(e).lower()
-                    if "no_such_ask" not in message and "not available" not in message:
-                        raise
-            if instance is not None:
-                break
-        if instance is None:
-            raise RuntimeError(f"No current offer could be rented after refreshing Vast offers. Last error: {last}")
-        if instance is None:
-            raise RuntimeError(f"No current offer could be rented after refreshing Vast offers. Last error: {last}")
+                for _,__,offer in candidates:
+                    offer_id=str(offer.get("id",""))
+                    if not offer_id or offer_id in attempted:
+                        continue
+                    attempted.add(offer_id)
+                    try:
+                        resp=api("PUT",f"/asks/{int(offer_id)}/",{
+                            "image":"pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime","label":"NEO-Hunyuan-T2V-16GB",
+                            "disk":a.disk_gb,"runtype":"ssh_direct","cancel_unavail":True})
+                        instance=resp.get("new_contract")
+                        if instance is None: raise RuntimeError(f"Rental response missing instance id: {resp}")
+                        selected=offer
+                        break
+                    except Exception as e:
+                        last=e; print(f"Offer {offer_id} failed: {e}",flush=True)
+                        message=str(e).lower()
+                        if "no_such_ask" not in message and "not available" not in message:
+                            raise
+                if instance is not None:
+                    break
+            if instance is None:
+                raise RuntimeError(f"No current offer could be rented after refreshing Vast offers. Last error: {last}")
         if persistent_mode and not existing_state:
             expires_at = time.time() + a.max_hours * 3600
             write_worker_state({
@@ -603,6 +601,10 @@ PY"""
             cp=run(ssh_base+["cat "+shlex.quote(found)],env=env,stdout=f,stderr=subprocess.PIPE,timeout=remaining_seconds("generated video transfer"),check=False)
         if cp.returncode or local.stat().st_size==0: raise RuntimeError("Failed to download generated MP4.")
         print(f"VIDEO_OUTPUT={local} BYTES={local.stat().st_size}",flush=True)
+        if persistent_mode:
+            clear_worker_state()
+        preserve_instance = False
+        print("PERSISTENT_WORKER_COMPLETED_AND_STATE_CLEARED", flush=True)
     except Exception as exc:
         failure = traceback.format_exc()
         # Preserve the actual remote child-process log for DeepSeek before teardown.
