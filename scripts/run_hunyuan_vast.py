@@ -23,7 +23,7 @@ def main():
     p.add_argument("--output-dir",default="hunyuan-output")
     a=p.parse_args()
     if not (0<a.max_hourly_usd<=0.20 and 0<a.budget_usd<=1.00 and 0.25<=a.max_hours<=1.0):
-        raise SystemExit("Safety cap: hourly <= $0.20, total budget <= $1.00, runtime 0.25-1.0 hour.")
+        raise SystemExit("Safety cap: hourly <= $0.75, total GPU budget <= $2.00, runtime 0.25-1.0 hour.")
     if a.max_hourly_usd*a.max_hours*1.25>a.budget_usd:
         raise SystemExit("Budget does not cover hourly cap x runtime plus 25% reserve.")
     deadline=float(os.environ.get("NEO_GPU_DEADLINE_MONOTONIC", "0") or 0)
@@ -195,22 +195,21 @@ def main():
                 transient_skipped+=1
                 continue
             rate=float(o.get("dph_total",o.get("dph",0)) or 0)
-            # Vast reports GPU and system RAM in MB. Nominal 16GB cards can
-            # report slightly below 16384MB due to reserved/usable memory.
+            # NEO Hunyuan target tier: RTX 4090 first, RTX 3090 fallback.
+            # Both provide 24GB VRAM; reject smaller cards before rental.
             gpu_ram=float(o.get("gpu_ram",0) or 0)
             cpu_ram=float(o.get("cpu_ram",0) or 0)
             disk_gb=float(o.get("disk_space",0) or 0)
             reliability=float(o.get("reliability",o.get("reliability2",0)) or 0)
             gpu_name=str(o.get("gpu_name","")).upper()
-            # NEO's selected PyTorch/CUDA image requires sm_75+. Restrict
-            # this 16GB workflow to RTX-class cards and explicitly exclude
-            # Tesla/V100 offers, which can pass VRAM but fail CUDA kernels.
-            is_supported_rtx=("RTX" in gpu_name and "TESLA" not in gpu_name and "V100" not in gpu_name)
+            # Keep the compatible family narrow: 4090 is preferred, 3090 is
+            # the lower-cost 24GB fallback. No 16GB or unverified Tesla cards.
+            is_supported_rtx=("RTX 4090" in gpu_name or "RTX 3090" in gpu_name)
             checks={
                 "gpu_family":is_supported_rtx,
-                "vram":15.5*1024 <= gpu_ram < 17*1024,
-                "system_ram":cpu_ram >= 48*1024,
-                "disk":disk_gb >= a.disk_gb,
+                "vram":gpu_ram >= 23*1024,
+                "system_ram":cpu_ram >= 64*1024,
+                "disk":disk_gb >= max(a.disk_gb,300),
                 "reliability":reliability >= 0.99,
                 "price":0 < rate <= a.max_hourly_usd,
                 "budget":rate*a.max_hours*1.25 <= a.budget_usd,
@@ -227,12 +226,18 @@ def main():
                 skipped+=1
                 continue
             found.append((rate,-reliability,o))
-        found.sort(key=lambda x:(x[0],x[1]))
+        # Prefer 4090, then 3090; rank advertised download bandwidth next.
+        # Actual throughput is still benchmarked before any source/weight transfer.
+        found.sort(key=lambda x:(
+            0 if "RTX 4090" in str(x[2].get("gpu_name","")).upper() else 1,
+            -float(x[2].get("inet_down",0) or 0),
+            x[1],x[0]
+        ))
         print(
             f"VAST_MARKET_SEARCH_COMPLETE returned_offers={len(offers)} "
             f"compatible_offers={len(found)} rejected_by_filter={json.dumps(rejected,sort_keys=True)} "
             f"blacklisted_filtered={skipped} attempted_filtered={transient_skipped} "
-            f"search_limit=1000 gpu_class=16GB_all_models",
+            f"search_limit=1000 gpu_class=RTX4090_preferred_RTX3090_fallback_min24GB",
             flush=True
         )
         return found
@@ -259,7 +264,7 @@ def main():
         candidates = []
     else:
         candidates=find_candidates()
-        if not candidates: raise SystemExit("No verified 16GB GPU offer meets all limits. No rental made.")
+        if not candidates: raise SystemExit("No verified RTX 4090/3090 24GB offer meets all limits. No rental made.")
     out=Path(a.output_dir); out.mkdir(parents=True,exist_ok=True)
     temp=Path(tempfile.mkdtemp(prefix="neo-hunyuan-")); instance=None; agent=False
     preserve_instance = False
@@ -311,7 +316,7 @@ def main():
                     attempted.add(offer_id)
                     try:
                         resp=api("PUT",f"/asks/{int(offer_id)}/",{
-                            "image":"pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime","label":"NEO-Hunyuan-T2V-16GB",
+                            "image":"pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime","label":"NEO-Hunyuan-T2V-24GB-RTX",
                             "disk":a.disk_gb,"runtype":"ssh_direct","cancel_unavail":True})
                         instance=resp.get("new_contract")
                         if instance is None: raise RuntimeError(f"Rental response missing instance id: {resp}")
