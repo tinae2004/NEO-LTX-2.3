@@ -55,11 +55,11 @@ def main():
     persistent_mode = bool(persistent_key)
     if not persistent_mode:
         raise SystemExit("NEO_GPU_SSH_PRIVATE_KEY is required: refusing an ephemeral worker because this production run must preserve weights and stage state across recovery.")
-    if not state_repo or not gh_token:
-        raise SystemExit("GITHUB_REPOSITORY and GITHUB_TOKEN are required to persist the worker identity safely.")
     state_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     state_branch = os.environ.get("GITHUB_REF_NAME", "hunyuan-t2v-16gb")
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not state_repo or not gh_token:
+        raise SystemExit("GITHUB_REPOSITORY and GITHUB_TOKEN are required to persist the worker identity safely.")
     state_url = f"https://api.github.com/repos/{state_repo}/contents/neo-vast-worker-state.json"
     gh = requests.Session()
     if gh_token:
