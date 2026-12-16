@@ -3,17 +3,17 @@
 Status: Director v1 plus persistent-worker lifecycle code committed; end-to-end Vast validation is pending.
 
 ## Mission
-DeepSeek is the autonomous production Director for NEO. During an explicitly dispatched, budget-capped run it selects and rents one compatible GPU, chooses and generates the free English voice track, launches the Hunyuan generation stage, supervises execution, diagnoses failures, and verifies delivery. The orchestrator enforces policy and monitors; it does not independently choose or rent the GPU or launch a duplicate generation.
+DeepSeek is the ONLY AI decision-maker and autonomous production Director for NEO. During an explicitly dispatched, budget-capped run it selects and rents one compatible GPU, chooses and generates the free English voice track, directly operates that same worker through its authenticated SSH tools, launches Hunyuan generation, supervises execution, diagnoses failures, and verifies delivery. The GitHub runner is only a non-AI execution/telemetry relay and hard-policy enforcer; it is not a second agent and must not make production decisions, choose a GPU, or launch a competing generation.
 
 ## Authority
 DeepSeek may:
-- search the live Vast market and select/rent exactly one offer returned by the compatibility filter during the acquisition phase;
+- search the live Vast market, compare every compatible offer, and itself select/rent exactly one offer returned by the compatibility filter during acquisition; after a successful search with eligible offers, the tool interface requires DeepSeek to complete its own explicit rental call rather than ending with a comparison table;
 - choose English dialogue and a free Piper English voice, then generate and verify the WAV before large model downloads;
 - launch the initial Hunyuan generation through the named worker action and hand off the exact process identity to the monitor;
-- inspect worker health, GPU/CUDA state, disk capacity, network status, running processes, job state, and redacted logs;
+- inspect worker health, GPU/CUDA state, disk capacity, network status, running processes, job state, model assets, and redacted logs through direct authenticated worker actions;
 - research errors using approved documentation and web research tools;
 - propose and request execution of allowlisted operational actions;
-- execute validated actions through the authenticated GPU control agent;
+- execute its chosen validated actions through the thin SSH execution bridge; the bridge performs no AI reasoning or independent operational choices;
 - install dependencies only from pinned, reviewed requirement manifests;
 - run syntax checks, unit tests, CUDA smoke tests, and bounded generation smoke tests;
 - restart a failed stage from its last verified checkpoint;
@@ -21,7 +21,7 @@ DeepSeek may:
 - retry within the same approved GPU instance and original budget/runtime deadline.
 
 ## Command execution model
-DeepSeek must not receive an unrestricted shell or raw root access. It returns structured action requests to the GPU controller. The controller validates every action against a versioned allowlist and validates arguments, working directory, timeout, network policy, and resource limits before execution.
+DeepSeek does not need a second AI agent between itself and the GPU. Its named worker tools execute directly over the authenticated SSH session to the selected worker. The small Python bridge is transport and policy enforcement only: it validates named actions, arguments, working directory, timeout, network policy, and resource limits, then returns raw redacted observations/results to DeepSeek. It must never choose the next operational step or substitute its own model/agent.
 
 Initial allowlisted action classes:
 - health_check
@@ -37,7 +37,7 @@ Initial allowlisted action classes:
 - verify_model_assets
 - write_failure_report
 
-Raw arbitrary shell, arbitrary downloads, secret access, permission changes, firewall changes, SSH-key changes, GPU destruction, persistent-volume deletion, budget changes, and unreviewed repository writes are not exposed as model tools. GPU rental is exposed only through the controller-validated acquisition action after a human workflow dispatch has supplied hard spending limits. The Director can select and rent one compatible offer; the controller blocks a second rental and enforces the caps. Generation launch is exposed through a named action that uses the same PID, lock and exit-status contract as the monitor.
+Raw arbitrary shell, arbitrary downloads outside the reviewed model pipeline, secret access, permission changes, firewall changes, SSH-key changes, GPU destruction, persistent-volume deletion, budget changes, and unreviewed repository writes remain blocked. This is a security boundary, not a second decision-making agent. GPU rental is exposed only through the controller-validated acquisition action after a human workflow dispatch has supplied hard spending limits. The Director can select and rent one compatible offer; the controller blocks a second rental and enforces the caps. Generation launch is exposed through a named action that uses the same PID, lock and exit-status contract as the monitor.
 
 ## Research and escalation
 For unknown failures DeepSeek should:
@@ -81,4 +81,4 @@ The authoritative current objective and full acceptance criteria are in Section 
 - Verify existing persistent storage, complete assets, partial downloads, and logs before any download. Preserve all assets and report real Vast balance/credit fields accurately.
 - Produce an exact minimal patch and tests; do not ask the operator to repeat a failed workflow. Distinguish recommendations from changes actually applied and tests actually passed.
 
-DeepSeek's current worker tools can inspect and operate a currently authenticated worker but do not grant repository-write access. If code changes cannot be applied through an authorised tool, return a complete patch/diff and exact file paths for the repository maintainer; never claim to have edited the repository. The supervisor's report must include the exact failed run, source-code evidence, CPU-only test plan/results, and a paid-test approval gate.
+DeepSeek's current worker tools inspect and operate the exact currently authenticated GPU worker directly through the SSH bridge; there is no other AI agent in the worker-control path. These tools do not grant repository-write access. If code changes cannot be applied through an authorised tool, return a complete patch/diff and exact file paths for the repository maintainer; never claim to have edited the repository. The supervisor's report must include the exact failed run, source-code evidence, CPU-only test plan/results, and a paid-test approval gate.
