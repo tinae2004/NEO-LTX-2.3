@@ -39,6 +39,7 @@ on:
         default: 1.0
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: neo-hunyuan-t2v-16gb
   cancel-in-progress: false
