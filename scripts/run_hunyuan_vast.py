@@ -589,6 +589,9 @@ PY"""
             "network_preflight": speed_output[-5000:],
             "model": "tencent/HunyuanVideo-1.5 480p T2V",
             "audio": "DeepSeek chooses the English dialogue and free Piper voice, generates and verifies the WAV before model downloads, then the workflow muxes it into the final MP4.",
+            "default_english_dialogue": os.environ.get("ENGLISH_DIALOGUE","Hey, my friend! Welcome to Zimbabwe. Today is a beautiful day in the bush."),
+            "default_english_voice": os.environ.get("PIPER_VOICE","en_US-lessac-medium"),
+            "english_audio_path": str(out/"dialogue.wav"),
             "policy": "Same RTX Ti 16GB worker only; do not rent/replace/destroy; do not delete or redownload verified assets; respect approved budget and deadline."
         }
         director_cmd = [
