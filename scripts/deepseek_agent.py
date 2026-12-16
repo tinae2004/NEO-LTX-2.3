@@ -327,8 +327,12 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                 elif name.startswith("gpu_"):
                     if ssh is None:
                         raise RuntimeError("No authenticated SSH session to the current worker is available.")
+                    if name == "gpu_resume_generation" and recovery_attempts >= 2:
+                        raise RuntimeError("Director recovery limit reached: two same-worker generation attempts have already been made.")
                     result = execute_gpu_action(name, args, ssh)
                     actions += 1
+                    if name == "gpu_resume_generation":
+                        recovery_attempts += 1
                 else:
                     raise ValueError("Tool is not available.")
                 payload = {"ok": True, "result": result}
