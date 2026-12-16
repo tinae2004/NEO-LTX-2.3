@@ -1,4 +1,4 @@
-name: NEO Complete Video + Free English Voice - RTX Ti 16GB
+name: NEO DeepSeek-Directed Complete Video + English Voice - RTX Ti 16GB
 on:
   push:
     branches: [hunyuan-t2v-16gb]
@@ -129,7 +129,7 @@ jobs:
           assert 0.25 <= t <= 1.0, "GPU runtime must be 0.25-1.0 hours"
           assert h*t*1.25 <= b, "Budget must cover hourly cap x runtime plus 25% reserve"
           PY
-      - name: NEO rents verified RTX Ti; DeepSeek directs production and recovery
+      - name: DeepSeek selects and rents RTX Ti; directs voice and video production
         if: github.event_name == 'workflow_dispatch'
         env:
           VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
