@@ -24,12 +24,12 @@ on:
         type: string
         default: "A cinematic wide shot of a Zimbabwean countryside at golden hour, a bus traveling along a dusty road, realistic natural lighting"
       budget_usd:
-        description: Hard total budget in USD (maximum 1.00)
+        description: Hard total GPU budget in USD (maximum 2.00)
         required: true
         type: number
         default: 0.50
       max_hourly_usd:
-        description: Maximum GPU price per hour in USD (maximum 0.10)
+        description: Maximum GPU price per hour in USD (maximum 0.75)
         required: true
         type: number
         default: 0.10
@@ -78,8 +78,8 @@ jobs:
           python - <<'PY'
           import os
           b=float(os.environ["BUDGET"]); h=float(os.environ["HOURLY"]); t=float(os.environ["HOURS"])
-          assert 0 < b <= 1.0, "Budget must be between $0 and $1"
-          assert 0 < h <= 0.10, "Hourly cap cannot exceed $0.10"
+          assert 0 < b <= 2.0, "Budget must be between $0 and $2"
+          assert 0 < h <= 0.75, "Hourly cap cannot exceed $0.75"
           assert 0.25 <= t <= 1.0, "Runtime must be 0.25-1.0 hours"
           assert h*t*1.25 <= b, "Budget must cover hourly cap x runtime plus 25% reserve"
           PY
