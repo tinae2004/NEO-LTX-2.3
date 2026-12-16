@@ -5,13 +5,19 @@ on:
     workflows: ["NEO Hunyuan T2V - 16GB GPU Marketplace", "NEO Hunyuan T2V - 16GB RTX"]
     types: [completed]
     branches: [main, hunyuan-t2v-16gb]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Failed Hunyuan GitHub Actions run ID to investigate (CPU-only; no GPU rental)
+        required: true
+        type: string
 
 permissions:
   actions: read
   contents: read
 
 concurrency:
-  group: neo-deepseek-supervisor-${{ github.event.workflow_run.id }}
+  group: neo-deepseek-supervisor-${{ inputs.run_id || github.event.workflow_run.id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -33,7 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           REPOSITORY: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
           RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
