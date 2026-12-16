@@ -221,6 +221,19 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING", RUNNER)
         self.assertIn("HUNYUAN_PREVIOUS_RUN_ALREADY_SUCCEEDED", RUNNER)
         self.assertIn("HUNYUAN_PREVIOUS_RUN_FAILED_EXIT", RUNNER)
+        self.assertIn("flock -n", RUNNER)
+        self.assertNotIn('pgrep -af "[r]un_hunyuan_t2v_16gb.sh"', RUNNER)
+
+    def test_generation_launcher_uses_a_real_process_lock_not_self_matching_pgrep(self):
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        self.assertIn("neo-hunyuan-generation-{instance}.lock", RUNNER)
+        self.assertIn("flock -n", RUNNER)
+        self.assertIn("neo-hunyuan-director.lock", agent)
+        self.assertIn("flock -n", agent)
+        self.assertNotIn("pgrep -af", RUNNER)
+        self.assertNotIn("pgrep -af", agent)
+        self.assertIn("HUNYUAN_LOCK_ACQUIRE_FAILED", RUNNER)
+        self.assertIn("DIRECTOR_LOCK_ACQUIRE_FAILED", agent)
 
     def test_persistent_worker_has_fixed_expiry_cleanup(self):
         cleanup = (ROOT / "scripts/cleanup_expired_vast_worker.py").read_text()
