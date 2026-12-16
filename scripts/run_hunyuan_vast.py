@@ -906,6 +906,7 @@ PY"""
                 director_cmd += ["--ssh-command-json", json.dumps(ssh_base)]
             director_env = env.copy()
             director_env["NEO_DIRECTOR_AUDIT"] = str(director_audit)
+            director_env["NEO_GPU_INSTANCE_ID"] = str(instance)
             left = max(1, int(deadline-time.monotonic()))
             print(f"NEO_DIRECTOR_TAKING_CONTROL instance={instance} remaining_seconds={left}",flush=True)
             try:
@@ -943,11 +944,12 @@ PY"""
             print("NEO_DIRECTOR_RESTART_CONFIRMED; monitoring same GPU worker.",flush=True)
             while time.monotonic() < deadline:
                 left = max(1, int(deadline-time.monotonic()))
+                recovery_status_file=f"/tmp/neo-hunyuan-generation-{instance}.exit"
                 poll_cmd = (
-                    "if [ -f /tmp/neo-hunyuan-director.exit ]; then "
-                    "echo DIRECTOR_EXIT_CODE=$(cat /tmp/neo-hunyuan-director.exit); "
+                    "if [ -f "+shlex.quote(recovery_status_file)+" ]; then "
+                    "echo DIRECTOR_EXIT_CODE=$(cat "+shlex.quote(recovery_status_file)+"); "
                     "else echo DIRECTOR_GENERATION_RUNNING; fi; "
-                    "tail -n 45 /tmp/neo-hunyuan-director.log 2>/dev/null || true"
+                    "tail -n 45 /tmp/neo-hunyuan-generation.log 2>/dev/null || true"
                 )
                 poll = run(list(ssh_base)+["bash -lc "+shlex.quote(poll_cmd)],env=env,
                            capture_output=True,check=False,timeout=min(35,left))
