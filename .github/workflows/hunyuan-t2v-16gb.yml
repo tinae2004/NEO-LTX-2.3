@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/hunyuan-t2v-16gb.yml'
       - 'scripts/run_hunyuan_vast.py'
+      - 'scripts/cleanup_expired_vast_worker.py'
       - 'scripts/deepseek_agent.py'
       - 'docs/NEO_MISSION.md'
       - 'docs/DEEPSEEK_GPU_DIRECTOR.md'
