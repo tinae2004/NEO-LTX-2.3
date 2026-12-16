@@ -31,7 +31,7 @@ Current implementation: HunyuanVideo 1.5 480p T2V on a verified RTX Ti GPU with 
 
 The production workflow prepares a free English WAV using Piper TTS on the GitHub runner before GPU rental, then muxes it into the generated Hunyuan MP4 and verifies both streams with ffprobe. No paid TTS credential is required. Lip-sync is a separate stage: MuseTalk is trained on human talking-face data and must not be claimed as working on baboon/animal faces without direct evidence. For animal characters, report soundtrack-only unless a verified animal-compatible method succeeds.
 
-The GPU marketplace filter is strict: verified RTX Ti models only, 15–17 GiB VRAM, at least 64 GiB system RAM, at least 300 GB disk, at least 99% reliability, and a measured download rate of at least 65 MB/s. Rank qualifying offers by live performance before price. Never fall back to a non-Ti GPU.
+The GPU marketplace filter is strict: verified RTX Ti models only, 15–17 GiB VRAM, at least 32 GiB system RAM, at least 300 GB disk, at least 99% reliability, and a measured download rate of at least 65 MB/s. Rank qualifying offers by live performance before price. Never fall back to a non-Ti GPU.
 
 The immediate engineering objective is to make one approved GPU worker persistent for the duration of a job and its bounded recovery attempts:
 1. Discover and verify compatible GPU offers.
