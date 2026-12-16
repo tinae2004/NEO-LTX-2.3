@@ -164,6 +164,12 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("vast_search_offers", agent)
         self.assertIn("vast_rent_selected_offer", agent)
 
+    def test_deepseek_rental_handoff_path_is_explicit_and_validated(self):
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        self.assertIn('target = os.environ.get("NEO_DIRECTOR_GPU_DECISION_PATH", "").strip()', agent)
+        self.assertIn("decision_file.parent.mkdir(parents=True, exist_ok=True)", agent)
+        self.assertIn("NEO_DIRECTOR_GPU_DECISION_PATH is missing", agent)
+
     def test_retry_requeries_broad_market_after_blacklist(self):
         agent = (ROOT / "scripts/deepseek_agent.py").read_text()
         self.assertIn("vast_search_offers", agent)
