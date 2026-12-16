@@ -261,8 +261,17 @@ def vast_rent_selected_offer(args: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError("Vast response did not confirm a new contract.")
     decision = {"instance_id":int(instance),"offer":offer,"hourly_usd":rate,
         "approved_budget_usd":budget,"approved_hours":hours,"selected_by":"DeepSeek Director","rental_confirmed":True}
+    target = os.environ.get("NEO_DIRECTOR_GPU_DECISION_PATH", "").strip()
+    if not target:
+        try:
+            requests.delete(VAST_API+f"/instances/{int(instance)}/",
+                headers={"Authorization":f"Bearer {key}","Content-Type":"application/json"},timeout=30)
+        finally:
+            raise RuntimeError("NEO_DIRECTOR_GPU_DECISION_PATH is missing; rental termination was requested.")
     try:
-        Path(target).write_text(json.dumps(decision,indent=2,default=str)+"\n",encoding="utf-8")
+        decision_file = Path(target)
+        decision_file.parent.mkdir(parents=True, exist_ok=True)
+        decision_file.write_text(json.dumps(decision,indent=2,default=str)+"\n",encoding="utf-8")
     except Exception as save_error:
         try:
             requests.delete(VAST_API+f"/instances/{int(instance)}/",
@@ -271,7 +280,7 @@ def vast_rent_selected_offer(args: dict[str, Any]) -> dict[str, Any]:
             raise RuntimeError("GPU rental handoff save failed; termination was requested. "+str(save_error))
     VAST_RENTED = True
     return {"rental_confirmed":True,"instance_id":int(instance),"gpu_name":offer.get("gpu_name"),
-        "hourly_usd":rate,"budget_usd":budget,"max_hours":hours,"decision_saved":target}
+        "hourly_usd":rate,"budget_usd":budget,"max_hours":hours,"decision_saved":str(decision_file)}
 
 
 
