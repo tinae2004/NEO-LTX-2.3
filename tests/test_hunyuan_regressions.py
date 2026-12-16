@@ -163,7 +163,7 @@ class HunyuanRegressionTests(unittest.TestCase):
     def test_compatibility_filters_use_gb_to_mb_units(self):
         self.assertIn("15*1024 <= gpu_ram <= 17*1024", RUNNER)
         self.assertIn('"vram":15*1024 <= gpu_ram <= 17*1024', RUNNER)
-        self.assertIn("cpu_ram >= 64*1024", RUNNER)
+        self.assertIn("cpu_ram >= 32*1024", RUNNER)
         self.assertIn("disk_gb >= max(a.disk_gb,300)", RUNNER)
         self.assertIn("reliability >= 0.99", RUNNER)
         self.assertIn('"price":0 < rate <= a.max_hourly_usd', RUNNER)
