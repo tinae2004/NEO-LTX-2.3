@@ -195,19 +195,20 @@ def main():
                 transient_skipped+=1
                 continue
             rate=float(o.get("dph_total",o.get("dph",0)) or 0)
-            # NEO Hunyuan target tier: RTX 4090 first, RTX 3090 fallback.
-            # Both provide 24GB VRAM; reject smaller cards before rental.
+            # Preserve the existing Hunyuan 16GB execution architecture.
+            # Accept only strong RTX 16GB-class cards; VRAM is checked separately.
             gpu_ram=float(o.get("gpu_ram",0) or 0)
             cpu_ram=float(o.get("cpu_ram",0) or 0)
             disk_gb=float(o.get("disk_space",0) or 0)
             reliability=float(o.get("reliability",o.get("reliability2",0)) or 0)
             gpu_name=str(o.get("gpu_name","")).upper()
-            # Keep the compatible family narrow: 4090 is preferred, 3090 is
-            # the lower-cost 24GB fallback. No 16GB or unverified Tesla cards.
-            is_supported_rtx=("RTX 4090" in gpu_name or "RTX 3090" in gpu_name)
+            # 16GB-class RTX candidates only. Prefer 4080/4080 SUPER,
+            # then 4070 Ti SUPER, with 4060 Ti 16GB as the fallback.
+            supported_models=("RTX 4080","RTX 4070 TI SUPER","RTX 4060 TI")
+            is_supported_rtx=any(model in gpu_name for model in supported_models)
             checks={
                 "gpu_family":is_supported_rtx,
-                "vram":gpu_ram >= 23*1024,
+                "vram":15*1024 <= gpu_ram <= 17*1024,
                 "system_ram":cpu_ram >= 64*1024,
                 "disk":disk_gb >= max(a.disk_gb,300),
                 "reliability":reliability >= 0.99,
@@ -226,10 +227,18 @@ def main():
                 skipped+=1
                 continue
             found.append((rate,-reliability,o))
-        # Prefer 4090, then 3090; rank advertised download bandwidth next.
-        # Actual throughput is still benchmarked before any source/weight transfer.
+        # Rank the accepted 16GB models by GPU generation/performance first,
+        # then advertised bandwidth, reliability, and price. The live speed
+        # benchmark remains mandatory before any source/weight transfer.
+        def gpu_rank(name):
+            name=str(name).upper()
+            if "RTX 4080" in name: return 0
+            if "RTX 4070 TI SUPER" in name: return 1
+            if "RTX 4060 TI" in name: return 2
+            return 99
         found.sort(key=lambda x:(
-            0 if "RTX 4090" in str(x[2].get("gpu_name","")).upper() else 1,
+            gpu_rank(x[2].get("gpu_name","")),
+            -float(x[2].get("dlperf",0) or 0),
             -float(x[2].get("inet_down",0) or 0),
             x[1],x[0]
         ))
@@ -237,7 +246,7 @@ def main():
             f"VAST_MARKET_SEARCH_COMPLETE returned_offers={len(offers)} "
             f"compatible_offers={len(found)} rejected_by_filter={json.dumps(rejected,sort_keys=True)} "
             f"blacklisted_filtered={skipped} attempted_filtered={transient_skipped} "
-            f"search_limit=1000 gpu_class=RTX4090_preferred_RTX3090_fallback_min24GB",
+            f"search_limit=1000 gpu_class=RTX4080_4070TiSuper_4060Ti_16GB_only",
             flush=True
         )
         return found
@@ -264,7 +273,7 @@ def main():
         candidates = []
     else:
         candidates=find_candidates()
-        if not candidates: raise SystemExit("No verified RTX 4090/3090 24GB offer meets all limits. No rental made.")
+        if not candidates: raise SystemExit("No verified supported RTX 16GB offer meets all limits. No rental made.")
     out=Path(a.output_dir); out.mkdir(parents=True,exist_ok=True)
     temp=Path(tempfile.mkdtemp(prefix="neo-hunyuan-")); instance=None; agent=False
     preserve_instance = False
@@ -316,7 +325,7 @@ def main():
                     attempted.add(offer_id)
                     try:
                         resp=api("PUT",f"/asks/{int(offer_id)}/",{
-                            "image":"pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime","label":"NEO-Hunyuan-T2V-24GB-RTX",
+                            "image":"pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime","label":"NEO-Hunyuan-T2V-16GB-RTX",
                             "disk":a.disk_gb,"runtype":"ssh_direct","cancel_unavail":True})
                         instance=resp.get("new_contract")
                         if instance is None: raise RuntimeError(f"Rental response missing instance id: {resp}")
