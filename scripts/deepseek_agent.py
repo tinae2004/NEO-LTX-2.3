@@ -126,9 +126,9 @@ def fetch_source(url: str) -> dict[str, str]:
     )
     response.raise_for_status()
     # Keep evidence compact and remove script/style markup without extra dependencies.
-    raw = re.sub(r"(?is)<(script|style|noscript).*?</\\1>", " ", response.text)
+    raw = re.sub(r"(?is)<(script|style|noscript).*?</\1>", " ", response.text)
     text = html.unescape(re.sub(r"(?s)<[^>]+>", " ", raw))
-    text = re.sub(r"\\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", text).strip()
     return {"url": response.url, "status": str(response.status_code), "content": text[:10000]}
 
 
