@@ -550,10 +550,14 @@ PY"""
         log_file = "/tmp/neo-hunyuan-generation.log"
         launch = (
             ('if [ -f '+shlex.quote(hf_token_file)+' ]; then export HF_TOKEN="$(cat '+shlex.quote(hf_token_file)+')"; rm -f '+shlex.quote(hf_token_file)+'; fi; ' if hf_token else '') +
-            'rm -f '+shlex.quote(status_file)+' '+shlex.quote(pid_file)+'; '
+            'if [ -f '+shlex.quote(status_file)+' ]; then old_rc=$(cat '+shlex.quote(status_file)+'); '
+            'if [ "$old_rc" = "0" ]; then echo HUNYUAN_PREVIOUS_RUN_ALREADY_SUCCEEDED; '
+            'else echo HUNYUAN_PREVIOUS_RUN_FAILED_EXIT=$old_rc; exit 7; fi; '
+            'elif pgrep -af "[r]un_hunyuan_t2v_16gb.sh" >/dev/null; then echo HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING; '
+            'else rm -f '+shlex.quote(pid_file)+'; '
             'nohup bash -lc '+shlex.quote(script+'; rc=$?; printf "%s\\n" "$rc" > '+shlex.quote(status_file)+'; exit "$rc"')+
             ' > '+shlex.quote(log_file)+' 2>&1 < /dev/null & echo $! > '+shlex.quote(pid_file)+'; '
-            'echo HUNYUAN_DETACHED_PID=$(cat '+shlex.quote(pid_file)+')'
+            'echo HUNYUAN_DETACHED_PID=$(cat '+shlex.quote(pid_file)+'); fi'
         )
         launched=run(ssh_base+["bash -lc "+shlex.quote(launch)],env=env,capture_output=True,
                      timeout=min(45,remaining_seconds("detached GPU job launch")),check=False)
