@@ -296,6 +296,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
     session.headers.update({"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     audit_path = Path(os.environ.get("NEO_DIRECTOR_AUDIT", "neo-director-audit.jsonl"))
     actions = 0
+    recovery_attempts = 0
     for turn in range(MAX_TURNS):
         response = session.post(API_URL, json={
             "model": MODEL, "messages": messages, "tools": TOOLS, "tool_choice": "auto",
