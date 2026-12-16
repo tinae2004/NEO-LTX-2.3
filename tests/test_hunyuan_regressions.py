@@ -24,7 +24,7 @@ class HunyuanRegressionTests(unittest.TestCase):
     def test_slow_host_is_blacklisted_before_retry(self):
         self.assertIn("persist_blacklist(selected,measured)", RUNNER)
         self.assertIn("SLOW_HOST_RETRY_REQUIRED", RUNNER)
-        self.assertIn("RENTING_NEXT_GPU_HOST", RUNNER)
+        self.assertIn("persist_blacklist(selected,measured)", RUNNER)\n        self.assertIn("NEO_DIRECTOR_TAKING_CONTROL", RUNNER)\n        self.assertNotIn("DESTROYING_INSTANCE_BEFORE_DIAGNOSIS", RUNNER)
 
     def test_inconclusive_probe_is_not_permanently_blacklisted(self):
         self.assertIn("NETWORK_PROBE_UNAVAILABLE_RETRY_REQUIRED", RUNNER)
@@ -34,7 +34,7 @@ class HunyuanRegressionTests(unittest.TestCase):
     def test_retry_uses_shared_deadline(self):
         self.assertIn("NEO_GPU_DEADLINE_MONOTONIC", RUNNER)
         self.assertIn("left=deadline-time.monotonic()", RUNNER)
-        self.assertIn("os.execv(sys.executable", RUNNER)
+        self.assertIn("NEO_DIRECTOR_TAKING_CONTROL", RUNNER)\n        self.assertIn("remaining_runtime_seconds", RUNNER)
 
     def test_host_blacklist_is_loaded_before_offer_selection(self):
         self.assertIn('blacklist_path=Path("gpu-host-blacklist.json")', RUNNER)
