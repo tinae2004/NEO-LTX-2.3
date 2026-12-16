@@ -202,12 +202,10 @@ def main():
             disk_gb=float(o.get("disk_space",0) or 0)
             reliability=float(o.get("reliability",o.get("reliability2",0)) or 0)
             gpu_name=str(o.get("gpu_name","")).upper()
-            # 16GB-class RTX candidates only. Prefer 4080/4080 SUPER,
-            # then 4070 Ti SUPER, with 4060 Ti 16GB as the fallback.
-            supported_models=("RTX 4080","RTX 4070 TI SUPER","RTX 4060 TI")
-            is_supported_rtx=any(model in gpu_name for model in supported_models)
+            # Search every verified rentable GPU model. Compatibility is based
+            # on the required 16GB VRAM class and system/host constraints, not
+            # a hard-coded vendor or model-name shortlist.
             checks={
-                "gpu_family":is_supported_rtx,
                 "vram":15*1024 <= gpu_ram <= 17*1024,
                 "system_ram":cpu_ram >= 64*1024,
                 "disk":disk_gb >= max(a.disk_gb,300),
@@ -227,17 +225,10 @@ def main():
                 skipped+=1
                 continue
             found.append((rate,-reliability,o))
-        # Rank the accepted 16GB models by GPU generation/performance first,
-        # then advertised bandwidth, reliability, and price. The live speed
-        # benchmark remains mandatory before any source/weight transfer.
-        def gpu_rank(name):
-            name=str(name).upper()
-            if "RTX 4080" in name: return 0
-            if "RTX 4070 TI SUPER" in name: return 1
-            if "RTX 4060 TI" in name: return 2
-            return 99
+        # Rank all compatible 16GB GPUs by Vast's live performance score,
+        # then bandwidth, reliability, and price. The measured 65 MB/s probe
+        # remains mandatory before any source/weight transfer.
         found.sort(key=lambda x:(
-            gpu_rank(x[2].get("gpu_name","")),
             -float(x[2].get("dlperf",0) or 0),
             -float(x[2].get("inet_down",0) or 0),
             x[1],x[0]
@@ -246,7 +237,7 @@ def main():
             f"VAST_MARKET_SEARCH_COMPLETE returned_offers={len(offers)} "
             f"compatible_offers={len(found)} rejected_by_filter={json.dumps(rejected,sort_keys=True)} "
             f"blacklisted_filtered={skipped} attempted_filtered={transient_skipped} "
-            f"search_limit=1000 gpu_class=RTX4080_4070TiSuper_4060Ti_16GB_only",
+            f"search_limit=1000 gpu_class=all_vendors_all_models_16GB_vram_only",
             flush=True
         )
         return found
@@ -273,7 +264,7 @@ def main():
         candidates = []
     else:
         candidates=find_candidates()
-        if not candidates: raise SystemExit("No verified supported RTX 16GB offer meets all limits. No rental made.")
+        if not candidates: raise SystemExit("No verified rentable GPU with 16GB VRAM meets all NEO host, reliability, network and budget limits. No rental made.")
     out=Path(a.output_dir); out.mkdir(parents=True,exist_ok=True)
     temp=Path(tempfile.mkdtemp(prefix="neo-hunyuan-")); instance=None; agent=False
     preserve_instance = False
