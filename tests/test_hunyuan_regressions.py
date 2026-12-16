@@ -154,7 +154,7 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("dlperf", RUNNER)
 
     def test_deepseek_owns_market_search_and_no_runner_rental_fallback(self):
-        self.assertIn('"--phase", "acquire"', RUNNER)
+        self.assertIn('"--phase","acquire"', RUNNER)
         self.assertIn("NEO_DEEPSEEK_GPU_ACQUISITION_STARTING", RUNNER)
         self.assertIn("GPU_RENTAL_DECISION_OWNER=DeepSeek Director", RUNNER)
         self.assertIn("No orchestrator fallback rental will occur", RUNNER)
@@ -162,6 +162,13 @@ class HunyuanRegressionTests(unittest.TestCase):
         agent = (ROOT / "scripts/deepseek_agent.py").read_text()
         self.assertIn("vast_search_offers", agent)
         self.assertIn("vast_rent_selected_offer", agent)
+
+    def test_retry_requeries_broad_market_after_blacklist(self):
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        self.assertIn("vast_search_offers", agent)
+        self.assertIn('blacklist_path = Path("gpu-host-blacklist.json")', agent)
+        self.assertIn("is_blacklisted_offer", agent)
+        self.assertIn('rejected["blacklisted"] += 1', agent)
 
     def test_deepseek_owns_english_voice_generation_before_rental(self):
         agent = (ROOT / "scripts/deepseek_agent.py").read_text()
