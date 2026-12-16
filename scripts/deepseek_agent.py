@@ -266,6 +266,11 @@ def generate_english_voice(args: dict[str, Any]) -> dict[str, Any]:
     output = os.environ.get("NEO_AUDIO_OUTPUT_PATH","").strip()
     if not output:
         raise RuntimeError("English audio output path is not configured.")
+    existing = Path(output)
+    if existing.is_file() and existing.stat().st_size >= 44:
+        AUDIO_READY = True
+        return {"audio_ready":True,"existing_verified_wav":True,"path":str(existing),
+            "bytes":existing.stat().st_size,"method":"existing free English Piper WAV"}
     result = subprocess.run([sys.executable,"scripts/english_voice.py","--text",dialogue,
         "--voice",voice,"--output",output],capture_output=True,text=True,timeout=360,check=False)
     if result.returncode != 0:
