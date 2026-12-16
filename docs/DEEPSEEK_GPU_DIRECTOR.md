@@ -66,3 +66,16 @@ The first persistent run requires the operator to create an unencrypted Ed25519 
 
 ## Implementation gate
 Code-level persistence and expiry safeguards are implemented, but end-to-end reconnection against a real Vast instance has not yet been demonstrated. Do not claim cross-run reuse is verified until the workflow has successfully rented a worker, retained it after a controlled failure, reconnected in a second run without downloading verified weights again, and cleaned it up at success or expiry.
+
+## Active operator work order — Hunyuan 16GB reliability
+
+The authoritative current objective and full acceptance criteria are in Section 10 of `docs/NEO_MISSION.md`. Read it in full on every run. In particular:
+- Preserve the existing HunyuanVideo 1.5 T2V 16GB architecture and dynamic all-vendor GPU search. Do not switch models or VRAM classes.
+- Diagnose the recent false `HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING` / dead-process / missing-log / missing-exit-status sequence using the exact failed commit and complete logs. The broad `pgrep -af` self-match is a leading hypothesis, not a proven root cause.
+- Inspect the main launch path and the DeepSeek `gpu_resume_generation` path for the same process-matching flaw.
+- Establish whether the independent supervisor is wired to both the main-branch manual dispatch workflow and the Hunyuan branch workflow.
+- Prioritise free CPU-only tests and reproducible regression tests. Do not rent, replace, or destroy a GPU, download large weights, or start a paid retry without explicit operator approval.
+- Verify existing persistent storage, complete assets, partial downloads, and logs before any download. Preserve all assets and report real Vast balance/credit fields accurately.
+- Produce an exact minimal patch and tests; do not ask the operator to repeat a failed workflow. Distinguish recommendations from changes actually applied and tests actually passed.
+
+DeepSeek's current worker tools can inspect and operate a currently authenticated worker but do not grant repository-write access. If code changes cannot be applied through an authorised tool, return a complete patch/diff and exact file paths for the repository maintainer; never claim to have edited the repository. The supervisor's report must include the exact failed run, source-code evidence, CPU-only test plan/results, and a paid-test approval gate.
