@@ -102,7 +102,7 @@ jobs:
             "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "objective": "Complete MP4 with HunyuanVideo 1.5 visuals and free English voicetrack",
             "model": "tencent/HunyuanVideo-1.5 480p T2V",
-            "gpu_policy": "verified RTX Ti only; 15-17 GiB VRAM; >=64 GiB RAM; >=300 GB disk; >=99% reliability",
+            "gpu_policy": "verified RTX Ti only; 15-17 GiB VRAM; >=32 GiB RAM; >=300 GB disk; >=99% reliability",
             "video_prompt": os.environ["VIDEO_PROMPT"],
             "english_dialogue": os.environ["ENGLISH_DIALOGUE"],
             "audio_method": "Offline Piper English TTS WAV; free local synthesis",
