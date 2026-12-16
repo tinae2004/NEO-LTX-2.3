@@ -199,6 +199,8 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("clear_worker_state()", RUNNER)
 
     def test_reconnect_does_not_restart_an_existing_generation(self):
+        self.assertIn("if not existing_state:", RUNNER)
+        self.assertIn('vastai","create","ssh-key', RUNNER)
         self.assertIn("HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING", RUNNER)
         self.assertIn("HUNYUAN_PREVIOUS_RUN_ALREADY_SUCCEEDED", RUNNER)
         self.assertIn("HUNYUAN_PREVIOUS_RUN_FAILED_EXIT", RUNNER)
