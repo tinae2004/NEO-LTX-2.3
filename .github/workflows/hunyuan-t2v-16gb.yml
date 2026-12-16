@@ -4,7 +4,7 @@ on:
     branches: [hunyuan-t2v-16gb]
     paths:
       - '.github/workflows/hunyuan-t2v-16gb.yml'
-      - 'scripts/run_hunyuan_vast.py'
+      - 'scripts/run_hunyuan_vast.py'\n      - 'scripts/deepseek_agent.py'\n      - 'docs/NEO_MISSION.md'\n      - 'docs/DEEPSEEK_GPU_DIRECTOR.md'
       - 'scripts/run_hunyuan_t2v_16gb.sh'
       - 'scripts/hf_download_with_progress.py'
       - 'scripts/african_story_audio.py'
@@ -38,7 +38,7 @@ permissions:
   contents: write
 concurrency:
   group: neo-hunyuan-t2v-16gb
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   generate:
     runs-on: ubuntu-latest
