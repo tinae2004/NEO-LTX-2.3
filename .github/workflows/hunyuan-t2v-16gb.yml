@@ -1,26 +1,44 @@
-name: NEO Hunyuan T2V - 16GB RTX
+name: NEO Complete Video + Shona Sound - RTX Ti 16GB
 on:
   push:
     branches: [hunyuan-t2v-16gb]
     paths:
       - '.github/workflows/hunyuan-t2v-16gb.yml'
       - 'scripts/run_hunyuan_vast.py'
+      - 'scripts/deepseek_agent.py'
       - 'scripts/run_hunyuan_t2v_16gb.sh'
       - 'scripts/hf_download_with_progress.py'
+      - 'scripts/african_story_audio.py'
+      - 'scripts/finalize_video_audio.py'
+      - 'tests/test_hunyuan_regressions.py'
+      - 'tests/test_african_story_audio.py'
+      - 'tests/test_finalize_video_audio.py'
+      - 'docs/NEO_MISSION.md'
+      - 'hunyuan-failure-ledger.json'
   workflow_dispatch:
     inputs:
       prompt:
-        description: Video prompt
+        description: English visual prompt for the generated video
         required: true
         type: string
-        default: "A cinematic wide shot of a Zimbabwean countryside at golden hour, a bus traveling along a dusty road, realistic natural lighting"
+        default: "Two photorealistic baboons sitting together in the Zimbabwean bush at golden hour, expressive natural gestures as if having a friendly conversation, cinematic documentary camera, realistic fur and movement, warm sunlight, no captions or text."
+      dialogue:
+        description: Shona dialogue for the soundtrack
+        required: true
+        type: string
+        default: "Mangwanani, shamwari. Nhasi tiri kufara pano muZimbabwe."
+      shona_voice:
+        description: Shona Studio voice ID
+        required: true
+        type: string
+        default: "rufaro"
       budget_usd:
-        description: Hard total budget in USD (maximum 1.00)
+        description: Hard total GPU rental budget in USD (maximum 1.00)
         required: true
         type: number
-        default: 0.50
+        default: 1.00
       max_hourly_usd:
-        description: Maximum GPU price per hour in USD (maximum 0.20)
+        description: Maximum RTX Ti hourly price in USD (maximum 0.20)
         required: true
         type: number
         default: 0.20
@@ -31,68 +49,162 @@ on:
         default: 1.0
 permissions:
   contents: write
+  actions: read
 concurrency:
-  group: neo-hunyuan-t2v-16gb
+  group: neo-hunyuan-complete-video-audio
   cancel-in-progress: false
 jobs:
   generate:
     runs-on: ubuntu-latest
     timeout-minutes: 95
     steps:
-      - name: Checkout Hunyuan branch
+      - name: Checkout Hunyuan production branch
         uses: actions/checkout@v4
         with:
           ref: hunyuan-t2v-16gb
       - name: Install runner tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y openssh-client
+          sudo apt-get install -y openssh-client ffmpeg
           python -m pip install --upgrade pip requests
           python -m pip install vastai
-      - name: Validate runner script syntax
+      - name: Validate production pipeline code
         run: |
-          python -m py_compile scripts/run_hunyuan_vast.py scripts/deepseek_agent.py scripts/hf_download_with_progress.py
+          python -m py_compile scripts/run_hunyuan_vast.py scripts/deepseek_agent.py scripts/hf_download_with_progress.py scripts/african_story_audio.py scripts/finalize_video_audio.py
           bash -n scripts/run_hunyuan_t2v_16gb.sh
-          grep -Fq 'SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"' scripts/run_hunyuan_t2v_16gb.sh
-          grep -Fq '"$SCRIPT_DIR/hf_download_with_progress.py"' scripts/run_hunyuan_t2v_16gb.sh
-      - name: Validate limits before provisioning
+          python -m unittest discover -s tests -p 'test_hunyuan_regressions.py' -v
+          python -m unittest discover -s tests -p 'test_african_story_audio.py' -v
+          python -m unittest discover -s tests -p 'test_finalize_video_audio.py' -v
+      - name: Prepare production dossier and verify required credentials
+        if: github.event_name == 'workflow_dispatch'
         env:
-          BUDGET: ${{ inputs.budget_usd || '0.50' }}
+          VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          SHONA_API_KEY: ${{ secrets.SHONA_API_KEY }}
+          NEO_GPU_SSH_PRIVATE_KEY: ${{ secrets.NEO_GPU_SSH_PRIVATE_KEY }}
+          VIDEO_PROMPT: ${{ inputs.prompt }}
+          SHONA_DIALOGUE: ${{ inputs.dialogue }}
+        run: |
+          mkdir -p hunyuan-output
+          printf 'stage=workflow_started utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
+          for name in VAST_API_KEY HF_TOKEN DEEPSEEK_API_KEY SHONA_API_KEY NEO_GPU_SSH_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "REQUIRED_SECRET_MISSING=$name (value not displayed)"
+              exit 1
+            fi
+          done
+          python - <<'PY'
+          import json, os, datetime
+          data = {
+            "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "objective": "Complete MP4 with HunyuanVideo 1.5 visuals and Shona soundtrack",
+            "model": "tencent/HunyuanVideo-1.5 480p T2V",
+            "gpu_policy": "verified RTX Ti only; 15-17 GiB VRAM; >=64 GiB RAM; >=300 GB disk; >=99% reliability",
+            "video_prompt": os.environ["VIDEO_PROMPT"],
+            "shona_dialogue": os.environ["SHONA_DIALOGUE"],
+            "audio_method": "Shona Studio TTS WAV muxed into MP4 as AAC; no lip-sync claim",
+            "limits": {"gpu_budget_usd": 1.0, "max_hourly_usd": 0.20, "max_hours": 1.0}
+          }
+          with open("hunyuan-output/run-manifest.json", "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+          PY
+          printf 'stage=credentials_verified_and_dossier_saved utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
+      - name: Generate Shona soundtrack before GPU rental
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SHONA_API_KEY: ${{ secrets.SHONA_API_KEY }}
+          SHONA_TTS_VOICE: ${{ inputs.shona_voice }}
+          SHONA_DIALOGUE: ${{ inputs.dialogue }}
+        run: |
+          set -euo pipefail
+          python scripts/african_story_audio.py --text "$SHONA_DIALOGUE" --output hunyuan-output/dialogue.wav
+          test -s hunyuan-output/dialogue.wav
+          printf 'stage=shona_audio_generated bytes=%s utc=%s\n' "$(stat -c %s hunyuan-output/dialogue.wav)" "$(date -u +%FT%TZ)" >> stage-history.log
+      - name: Validate rental limits before provisioning
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BUDGET: ${{ inputs.budget_usd || '1.00' }}
           HOURLY: ${{ inputs.max_hourly_usd || '0.20' }}
           HOURS: ${{ inputs.max_hours || '1.0' }}
         run: |
           python - <<'PY'
           import os
           b=float(os.environ["BUDGET"]); h=float(os.environ["HOURLY"]); t=float(os.environ["HOURS"])
-          assert 0 < b <= 1.0, "Budget must be between $0 and $1"
-          assert 0 < h <= 0.20, "Hourly cap cannot exceed $0.20"
-          assert 0.25 <= t <= 1.0, "Runtime must be 0.25-1.0 hours"
+          assert 0 < b <= 1.0, "GPU rental budget must be <= $1.00"
+          assert 0 < h <= 0.20, "RTX Ti hourly cap must be <= $0.20"
+          assert 0.25 <= t <= 1.0, "GPU runtime must be 0.25-1.0 hours"
           assert h*t*1.25 <= b, "Budget must cover hourly cap x runtime plus 25% reserve"
           PY
-      - name: Rent budget RTX and generate Hunyuan video
+      - name: DeepSeek directs GPU rental, Hunyuan generation and recovery
         if: github.event_name == 'workflow_dispatch'
         env:
           VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          NEO_GPU_SSH_PRIVATE_KEY: ${{ secrets.NEO_GPU_SSH_PRIVATE_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: hunyuan-t2v-16gb
           VIDEO_PROMPT: ${{ inputs.prompt }}
-          BUDGET: ${{ inputs.budget_usd || '0.50' }}
-          HOURLY: ${{ inputs.max_hourly_usd || '0.10' }}
+          BUDGET: ${{ inputs.budget_usd || '1.00' }}
+          HOURLY: ${{ inputs.max_hourly_usd || '0.20' }}
           HOURS: ${{ inputs.max_hours || '1.0' }}
         run: |
+          set -euo pipefail
+          printf 'stage=gpu_rental_and_hunyuan_generation_started utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
           python scripts/run_hunyuan_vast.py \
             --prompt "$VIDEO_PROMPT" \
             --budget-usd "$BUDGET" \
             --max-hourly-usd "$HOURLY" \
-            --max-hours "$HOURS"
-      - name: Upload generated video
+            --max-hours "$HOURS" 2>&1 | tee hunyuan-output/runner.log
+          printf 'stage=hunyuan_video_generated utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
+      - name: Assemble and verify complete MP4 with Shona sound
+        if: success() && github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          python scripts/finalize_video_audio.py \
+            --video hunyuan-output/hunyuan_t2v.mp4 \
+            --audio hunyuan-output/dialogue.wav \
+            --output hunyuan-output/neo_final_with_sound.mp4
+          printf 'stage=final_mp4_video_audio_verified utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
+      - name: DeepSeek reviews final delivery and records the handoff
+        if: always() && github.event_name == 'workflow_dispatch' && hashFiles('hunyuan-output/neo_final_with_sound.validation.json') != ''
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python - <<'PY' > /tmp/neo-final-review-context.json
+          import json, pathlib
+          root = pathlib.Path("hunyuan-output")
+          def load(name):
+            p = root / name
+            return json.loads(p.read_text()) if p.exists() else {"missing": name}
+          print(json.dumps({
+            "run_manifest": load("run-manifest.json"),
+            "media_validation": load("neo_final_with_sound.validation.json"),
+            "stage_history": pathlib.Path("stage-history.log").read_text() if pathlib.Path("stage-history.log").exists() else "missing",
+            "runner_log_tail": (root/"runner.log").read_text(errors="replace")[-5000:] if (root/"runner.log").exists() else "missing",
+            "remote_log_tail": (root/"remote-generation.log").read_text(errors="replace")[-5000:] if (root/"remote-generation.log").exists() else "missing"
+          }, ensure_ascii=False))
+          PY
+          python scripts/deepseek_agent.py \
+            --phase final_review \
+            --error "Review the completed NEO video delivery and issue the final handoff." \
+            --context "$(cat /tmp/neo-final-review-context.json)" \
+            --mission docs/NEO_MISSION.md \
+            > hunyuan-output/neo-director-final-report.md \
+            2> hunyuan-output/neo-director-final-stderr.log || true
+          printf 'stage=deepseek_final_delivery_review_completed utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
+      - name: Upload final video, audio, logs and stage history
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: neo-hunyuan-video
-          path: hunyuan-output/
+          name: neo-complete-video-with-shona-audio
+          path: |
+            hunyuan-output/
+            stage-history.log
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 30
