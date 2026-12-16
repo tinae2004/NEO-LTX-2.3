@@ -119,9 +119,11 @@ class HunyuanRegressionTests(unittest.TestCase):
 
     def test_gpu_market_filter_excludes_tesla_and_requires_rtx(self):
         self.assertIn('"gpu_family":is_supported_rtx', RUNNER)
-        self.assertIn('"RTX" in gpu_name', RUNNER)
-        self.assertIn('"TESLA" not in gpu_name', RUNNER)
-        self.assertIn('"V100" not in gpu_name', RUNNER)
+        self.assertIn('supported_models=("RTX 4080","RTX 4070 TI SUPER","RTX 4060 TI")', RUNNER)
+        self.assertIn("is_supported_rtx=any(model in gpu_name for model in supported_models)", RUNNER)
+        self.assertIn("15*1024 <= gpu_ram <= 17*1024", RUNNER)
+        self.assertNotIn("RTX 4090", RUNNER)
+        self.assertNotIn("RTX 3090", RUNNER)
 
     def test_gpu_family_filter_has_rejection_counter(self):
         self.assertIn('"gpu_family":is_supported_rtx', RUNNER)
