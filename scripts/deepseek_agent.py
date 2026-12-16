@@ -482,7 +482,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                 args = json.loads(fn.get("arguments") or "{}")
                 if not isinstance(args, dict):
                     raise ValueError("Tool arguments must be a JSON object.")
-                if name in {"research_web", "research_github", "research_run_history", "fetch_source"}:
+                if name in {"research_web", "research_github", "research_run_history", "fetch_source", "generate_english_voice", "vast_search_offers", "vast_rent_selected_offer"}:
                     if name == "research_web":
                         result: Any = research_web(args["query"])
                     elif name == "research_github":
