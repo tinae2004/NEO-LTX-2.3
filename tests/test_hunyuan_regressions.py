@@ -115,7 +115,7 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn('"rentable":{"eq":True}', search_block)
         self.assertIn('"verified":{"eq":True}', search_block)
         self.assertNotIn('"gpu_name":', search_block)
-        self.assertIn("gpu_class=16GB_all_models", search_block)
+        self.assertIn("gpu_class=RTX4090_preferred_RTX3090_fallback_min24GB", search_block)
 
     def test_gpu_market_filter_excludes_tesla_and_requires_rtx(self):
         self.assertIn('"gpu_family":is_supported_rtx', RUNNER)
@@ -129,13 +129,15 @@ class HunyuanRegressionTests(unittest.TestCase):
 
     def test_compatibility_filters_use_gb_to_mb_units(self):
         self.assertNotIn('"RTX 4060 TI" in name', RUNNER)
-        self.assertIn("15.5*1024 <= gpu_ram < 17*1024", RUNNER)
+        self.assertIn("gpu_ram >= 23*1024", RUNNER)
         self.assertIn("rejected_by_filter=", RUNNER)
         self.assertIn('"vram":15.5*1024 <= gpu_ram < 17*1024', RUNNER)
-        self.assertIn("No verified 16GB GPU offer", RUNNER)
-        self.assertIn("cpu_ram >= 48*1024", RUNNER)
-        self.assertIn("disk_gb >= a.disk_gb", RUNNER)
+        self.assertIn("No verified RTX 4090/3090 24GB offer", RUNNER)
+        self.assertIn("cpu_ram >= 64*1024", RUNNER)
+        self.assertIn("disk_gb >= max(a.disk_gb,300)", RUNNER)
         self.assertIn("reliability >= 0.99", RUNNER)
+        self.assertIn("\"RTX 4090\" in gpu_name or \"RTX 3090\" in gpu_name", RUNNER)
+        self.assertIn("inet_down", RUNNER)
 
     def test_retry_requeries_broad_market_after_blacklist(self):
         self.assertIn("candidates=find_candidates()", RUNNER)
