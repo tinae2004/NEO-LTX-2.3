@@ -197,7 +197,7 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
             45,
         ),
         "gpu_generation_status": (
-            "if [ -f /tmp/neo-hunyuan-director.exit ]; then echo DIRECTOR_EXIT_CODE=\$(cat /tmp/neo-hunyuan-director.exit); else echo DIRECTOR_GENERATION_RUNNING; fi; "
+            "if [ -f /tmp/neo-hunyuan-director.exit ]; then echo DIRECTOR_EXIT_CODE=$(cat /tmp/neo-hunyuan-director.exit); else echo DIRECTOR_GENERATION_RUNNING; fi; "
             "tail -n 100 /tmp/neo-hunyuan-director.log 2>/dev/null || true; "
             "find /workspace/neo-data/outputs/hunyuan -maxdepth 1 -type f -name '*.mp4' -printf '%s %p\\n' 2>/dev/null | head -n 10",
             60,
@@ -231,7 +231,7 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
         # Its model downloader checks for already verified weights and skips them.
         safe_prompt = __import__("shlex").quote(prompt)
         command = (
-            "cd /workspace/neo && mkdir -p /workspace/neo-data/outputs/hunyuan && rm -f /tmp/neo-hunyuan-director.exit && "
+            "cd /workspace/neo && mkdir -p /workspace/neo-data/outputs/hunyuan && if pgrep -af '[r]un_hunyuan_t2v_16gb.sh' >/dev/null; then echo GENERATION_ALREADY_RUNNING; exit 4; fi; rm -f /tmp/neo-hunyuan-director.exit && "
             "nohup bash -lc " + __import__("shlex").quote(
                 "cd /workspace/neo && ./scripts/run_hunyuan_t2v_16gb.sh " + safe_prompt +
                 "; rc=$?; echo \"$rc\" > /tmp/neo-hunyuan-director.exit; exit \"$rc\""
@@ -289,7 +289,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
          "\n\n=== DIRECTOR OPERATING CONTRACT ===\n" + director[:10000]},
         {"role": "user", "content": "=== CURRENT RUN DOSSIER AND FAILURE ===\n" + redact(context) +
          "\n\n=== ORIGINAL ERROR ===\n" + redact(error) +
-         "\n\nTake ownership of diagnosis and recovery. First inspect the worker and its logs/assets, then research the exact error. "
+         "\n\nTake ownership of diagnosis and recovery. First inspect the worker, prior workflow run histories, logs and model assets, then research the exact error. "
          "Use tools as needed. Return a detailed report and next-agent handoff."},
     ]
     session = requests.Session()
