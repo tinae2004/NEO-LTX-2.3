@@ -23,7 +23,7 @@ import requests
 
 API_URL = "https://api.deepseek.com/chat/completions"
 MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-flash")
-MAX_TURNS = 10
+MAX_TURNS = 16
 MAX_TOOL_OUTPUT = 12000
 
 
@@ -271,7 +271,7 @@ TOOLS = [
 ]
 
 
-def run_director(error: str, context: str, mission_path: str, ssh: list[str] | None) -> str:
+def run_director(error: str, context: str, mission_path: str, ssh: list[str] | None, phase: str = "recovery") -> str:
     key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
     if not key:
         return "DeepSeek Director unavailable: DEEPSEEK_API_KEY is not configured."
@@ -293,6 +293,16 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
         "and return a detailed handoff for the human operator. Once the requested stage succeeds, identify and assign the next "
         "logical NEO stage in a structured handoff. Be comprehensive; include evidence URLs and exact action outcomes."
     )
+    if phase == "preflight":
+        system += (
+            "\\n\\nPREFLIGHT PHASE: This is a live production mission, not a test-only assignment. "
+            "The orchestrator has already rented the selected RTX Ti 16GB worker within the approved budget. "
+            "Inspect its GPU/CUDA health, existing model assets, process state and logs; research official "
+            "HunyuanVideo 1.5 480p T2V requirements and the separate Shona audio assembly plan. "
+            "Do not call gpu_resume_generation: the orchestrator will start generation exactly once after your report. "
+            "Do not rent, replace, stop, destroy, or change the worker. Report blockers clearly with evidence URLs "
+            "and provide the next stage handoff. Keep all verified assets and partial downloads."
+        )
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system + "\n\n=== NEO PERMANENT MISSION ===\n" + mission[:18000] +
          "\n\n=== DIRECTOR OPERATING CONTRACT ===\n" + director[:10000]},
@@ -335,6 +345,11 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                     else:
                         result = fetch_source(args["url"])
                 elif name.startswith("gpu_"):
+                    if phase == "preflight" and name not in {
+                        "gpu_health", "gpu_logs", "gpu_generation_status",
+                        "gpu_disk_assets", "gpu_run_regression_tests", "gpu_cuda_smoke"
+                    }:
+                        raise RuntimeError("Preflight is read-only on the worker; generation launch belongs to the orchestrator.")
                     if ssh is None:
                         raise RuntimeError("No authenticated SSH session to the current worker is available.")
                     if name == "gpu_resume_generation" and recovery_attempts >= 2:
@@ -365,13 +380,14 @@ def main() -> int:
     parser.add_argument("--context", default="")
     parser.add_argument("--mission", default="docs/NEO_MISSION.md")
     parser.add_argument("--ssh-command-json", default="")
+    parser.add_argument("--phase", choices=("preflight", "recovery"), default="recovery")
     args = parser.parse_args()
     try:
         ssh = json.loads(args.ssh_command_json) if args.ssh_command_json else None
         if ssh is not None and (not isinstance(ssh, list) or not all(isinstance(x, str) for x in ssh)):
             raise ValueError("SSH command must be a JSON string array.")
         print("=== NEO DEEPSEEK DIRECTOR: MISSION + RESEARCH + WORKER OPERATIONS ===", flush=True)
-        print(run_director(args.error, args.context, args.mission, ssh), flush=True)
+        print(run_director(args.error, args.context, args.mission, ssh, args.phase), flush=True)
         return 0
     except Exception as exc:
         print(f"NEO_DIRECTOR_UNAVAILABLE: {type(exc).__name__}: {redact(str(exc))}", file=sys.stderr, flush=True)
