@@ -51,15 +51,23 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("GITHUB_TOKEN: ${{ github.token }}", WORKFLOW)
         self.assertIn("GITHUB_REPOSITORY: ${{ github.repository }}", WORKFLOW)
 
-    def test_glyph_assets_use_huggingface_not_modelscope_cli(self):
+    def test_glyph_assets_use_official_modelscope_cli(self):
         self.assertIn('AI-ModelScope/Glyph-SDXL-v2', REMOTE_SCRIPT)
-        self.assertIn('hf_download_with_progress.py', REMOTE_SCRIPT)
-        self.assertNotIn('modelscope download', REMOTE_SCRIPT)
+        self.assertIn('modelscope download', REMOTE_SCRIPT)
+        self.assertIn('checkpoints/byt5_model.pt', REMOTE_SCRIPT)
+        self.assertIn('assets/color_idx.json', REMOTE_SCRIPT)
+        self.assertIn('assets/multilingual_10-lang_idx.json', REMOTE_SCRIPT)
 
-    def test_download_is_first_after_network_gate_and_before_setup(self):
-        self.assertLess(REMOTE_SCRIPT.index('DOWNLOADING HUNYUAN 1.5 480P T2V'), REMOTE_SCRIPT.index('CHECKING PREINSTALLED PYTORCH/CUDA STACK'))
-        self.assertLess(REMOTE_SCRIPT.index('DOWNLOADING HUNYUAN 1.5 480P T2V'), REMOTE_SCRIPT.index('Cloning official Tencent HunyuanVideo-1.5 source'))
-        self.assertLess(REMOTE_SCRIPT.index('DOWNLOADING HUNYUAN 1.5 480P T2V'), REMOTE_SCRIPT.index('pip install --progress-bar on -r'))
+    def test_all_model_sources_and_cuda_are_checked_before_large_downloads(self):
+        preflight = REMOTE_SCRIPT.index('PREFLIGHTING ALL MODEL REPOSITORIES')
+        glyph_preflight = REMOTE_SCRIPT.index('MODEL_PREFLIGHT_OK source=ModelScope')
+        cuda_ready = REMOTE_SCRIPT.index('CUDA_STACK_READY')
+        main_download = REMOTE_SCRIPT.index('DOWNLOADING HUNYUAN 1.5 480P T2V')
+        self.assertLess(preflight, glyph_preflight)
+        self.assertLess(glyph_preflight, cuda_ready)
+        self.assertLess(cuda_ready, main_download)
+        self.assertLess(main_download, REMOTE_SCRIPT.index('Cloning official Tencent HunyuanVideo-1.5 source'))
+        self.assertLess(main_download, REMOTE_SCRIPT.index('pip install --progress-bar on -r'))
         self.assertIn('--max-workers 4', REMOTE_SCRIPT)
         self.assertNotIn('HF_XET_HIGH_PERFORMANCE', REMOTE_SCRIPT)
         self.assertNotIn('pip install --upgrade', REMOTE_SCRIPT)
