@@ -604,6 +604,7 @@ PY"""
         ]
         director_env = env.copy()
         director_env["NEO_DIRECTOR_AUDIT"] = str(out/"neo-director-preflight-audit.jsonl")
+        director_env["NEO_GPU_INSTANCE_ID"] = str(instance)
         director_env["NEO_AUDIO_OUTPUT_PATH"] = str(out/"dialogue.wav")
         director_env["NEO_DEFAULT_DIALOGUE"] = os.environ.get("ENGLISH_DIALOGUE","Hey, my friend! Welcome to Zimbabwe. Today is a beautiful day in the bush.")
         director_env["NEO_DEFAULT_VOICE"] = os.environ.get("PIPER_VOICE","en_US-lessac-medium")
@@ -630,6 +631,20 @@ PY"""
 
         if not (out/"dialogue.wav").is_file() or (out/"dialogue.wav").stat().st_size < 44:
             raise RuntimeError("DeepSeek did not generate and verify the required free English voice track; stopping before model downloads.")
+
+        status_file = f"/tmp/neo-hunyuan-generation-{instance}.exit"
+        pid_file = f"/tmp/neo-hunyuan-generation-{instance}.pid"
+        lock_file = f"/tmp/neo-hunyuan-generation-{instance}.lock"
+        director_state_cmd = (
+            'if [ -f '+shlex.quote(status_file)+' ]; then echo HUNYUAN_DIRECTOR_STAGE_EXIT=$(cat '+shlex.quote(status_file)+'); '
+            'elif [ -s '+shlex.quote(pid_file)+' ] && kill -0 "$(cat '+shlex.quote(pid_file)+')" 2>/dev/null; then echo HUNYUAN_DIRECTOR_STAGE_ALIVE; '
+            'else echo HUNYUAN_DIRECTOR_STAGE_NOT_STARTED; exit 11; fi'
+        )
+        director_state = run(ssh_base+["bash -lc "+shlex.quote(director_state_cmd)],env=env,
+            capture_output=True,check=False,timeout=min(20,remaining_seconds("verify DeepSeek generation launch")))
+        print("DEEPSEEK_GENERATION_HANDOFF="+(director_state.stdout or director_state.stderr or "").strip(),flush=True)
+        if director_state.returncode:
+            raise RuntimeError("DeepSeek did not start or complete the Hunyuan generation stage; refusing orchestrator fallback.")
 
         # Detach the GPU workload from the SSH session. If Actions/SSH briefly
         # disconnects, the remote download keeps running and HF partial files
