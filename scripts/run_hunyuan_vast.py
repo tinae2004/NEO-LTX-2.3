@@ -330,13 +330,18 @@ def main():
                 "--mission","docs/NEO_MISSION.md"]
             acquire_env["NEO_DIRECTOR_AUDIT"]=str(Path(a.output_dir)/"neo-director-acquisition-audit.jsonl")
             print("NEO_DEEPSEEK_GPU_ACQUISITION_STARTING; DeepSeek owns market selection and rental decision.",flush=True)
-            acquire=run(acquire_cmd,env=acquire_env,capture_output=True,check=False,
-                timeout=min(240,remaining_seconds("DeepSeek GPU acquisition")))
-            if acquire.stdout:
-                print(acquire.stdout[-16000:],flush=True)
-            if acquire.stderr:
-                print("DEEPSEEK_ACQUISITION_STDERR="+acquire.stderr[-6000:],flush=True)
-            if acquire.returncode!=0 or not decision_path.is_file():
+            try:
+                acquire=run(acquire_cmd,env=acquire_env,capture_output=True,check=False,
+                    timeout=min(240,remaining_seconds("DeepSeek GPU acquisition")))
+                if acquire.stdout:
+                    print(acquire.stdout[-16000:],flush=True)
+                if acquire.stderr:
+                    print("DEEPSEEK_ACQUISITION_STDERR="+acquire.stderr[-6000:],flush=True)
+            except subprocess.TimeoutExpired as acquire_timeout:
+                print("DEEPSEEK_ACQUISITION_TIMEOUT; checking durable rental handoff before deciding.",flush=True)
+                if not decision_path.is_file():
+                    raise RuntimeError("DeepSeek acquisition timed out without a confirmed rental handoff; no runner fallback rental will occur.") from acquire_timeout
+            if not decision_path.is_file():
                 raise RuntimeError("DeepSeek did not complete a confirmed GPU rental. No orchestrator fallback rental will occur.")
             director_rental=json.loads(decision_path.read_text(encoding="utf-8"))
             if not director_rental.get("rental_confirmed") or not director_rental.get("instance_id"):
