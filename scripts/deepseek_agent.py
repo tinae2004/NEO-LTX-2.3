@@ -237,7 +237,7 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
             "; flock -n 9 || { echo DIRECTOR_LOCK_ACQUIRE_FAILED; exit 73; }; "
             "printf \"%s\\n\" \"$BASHPID\" > " + __import__("shlex").quote(pid_file) +
             "; cd /workspace/neo && ./scripts/run_hunyuan_t2v_16gb.sh " + safe_prompt +
-            "; rc=$?; echo \\"$rc\\" > /tmp/neo-hunyuan-director.exit; exit \\"$rc\\""
+            '; rc=$?; printf "%s\\n" "$rc" > /tmp/neo-hunyuan-director.exit; exit "$rc"'
         )
         command = (
             "cd /workspace/neo && mkdir -p /workspace/neo-data/outputs/hunyuan && "
