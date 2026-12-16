@@ -517,30 +517,10 @@ PY"""
                     if isinstance(value, bytes): value=value.decode("utf-8", errors="replace")
                     print(f"{label}:\\n{value[-12000:]}", file=sys.stderr, flush=True)
         print("NEO_HUNYUAN_FAILURE\\n"+failure, file=sys.stderr, flush=True)
-        # Stop paid compute before asking DeepSeek to diagnose the failure.
+        # Keep this exact rented worker alive while the Director inspects and
+        # attempts bounded recovery. Never destroy it before diagnosis.
         hf_download_failure = ("SLOW_HF_DOWNLOAD_HOST" in failure or "HF_DOWNLOAD_STALLED" in failure)
-        slow_host_retry = (
-            "SLOW_HOST_RETRY_REQUIRED" in failure
-            or "NETWORK_PROBE_UNAVAILABLE_RETRY_REQUIRED" in failure
-            or "NETWORK_PROBE_TIMEOUT_RETRY_REQUIRED" in failure
-            or hf_download_failure
-        )
         hf_speed_match = re.search(r"SLOW_HF_DOWNLOAD_HOST: ([0-9.]+) MB/s", failure)
-        if instance is not None:
-            try:
-                log_vast_balance("before_failure_cleanup", force=True)
-                print(f"DESTROYING_INSTANCE_BEFORE_DIAGNOSIS={instance}",flush=True)
-                api("DELETE",f"/instances/{instance}/")
-                print("DESTROY_REQUEST_ACCEPTED",flush=True)
-                instance=None
-                log_vast_balance("after_failure_cleanup", force=True)
-            except Exception as destroy_error:
-                detail=str(destroy_error).lower()
-                if "no_such_instance" in detail or "http 404" in detail:
-                    print(f"INSTANCE_ALREADY_GONE instance={instance}; Vast reports no active instance.",flush=True)
-                    instance=None
-                else:
-                    print(f"CRITICAL_DESTROY_FAILURE instance={instance}: {destroy_error}",file=sys.stderr,flush=True)
         if hf_download_failure and selected is not None:
             measured_hf_speed = float(hf_speed_match.group(1)) if hf_speed_match else 0.0
             try:
@@ -548,30 +528,99 @@ PY"""
                 print(f"HF_SLOW_HOST_BLACKLISTED measured_MBps={measured_hf_speed:.2f} threshold_MBps=65",flush=True)
             except Exception as blacklist_error:
                 print(f"WARNING: Could not persist HF slow-host blacklist: {blacklist_error}",file=sys.stderr,flush=True)
+
+        instance_details = {
+            "instance_id": instance,
+            "offer_id": (selected or {}).get("id"),
+            "gpu_name": (selected or {}).get("gpu_name"),
+            "hourly_usd": (selected or {}).get("dph_total", (selected or {}).get("dph")),
+            "prompt": a.prompt,
+            "budget_usd": a.budget_usd,
+            "max_hourly_usd": a.max_hourly_usd,
+            "max_hours": a.max_hours,
+            "remaining_runtime_seconds": max(0, int(deadline-time.monotonic())),
+            "github_run_id": os.environ.get("GITHUB_RUN_ID"),
+            "github_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+            "github_repository": os.environ.get("GITHUB_REPOSITORY"),
+            "branch": os.environ.get("GITHUB_REF_NAME"),
+            "model_asset_path": "/workspace/neo-data/models/hunyuanvideo15/ckpts",
+            "output_path": "/workspace/neo-data/outputs/hunyuan",
+            "original_stage": "gpu_generation_or_pre_download_network_admission",
+            "policy": "Same worker only; preserve weights and partials; never raise budget or deadline. No automatic rental replacement.",
+        }
         context = (
-            f"Workflow: NEO HunyuanVideo 1.5 T2V\\nPrompt: {a.prompt}\\n"
-            f"Budget USD: {a.budget_usd}; max hourly USD: {a.max_hourly_usd}; "
-            f"max hours: {a.max_hours}\\nGPU instance: {instance or 'destroy requested'}\\n"
-            "Policy: never raise budget or runtime caps. GPU must be destroyed on every failure. "
-            "Give diagnosis and minimal fix; do not claim code was changed."
+            "NEO RUN DOSSIER (JSON):\\n" + json.dumps(instance_details, sort_keys=True, default=str) +
+            "\\n\\nOrdered failure evidence and traceback:\\n" + failure +
+            "\\n\\nPrevious known failures: see hunyuan-failure-ledger.json. "
+            "The Director must inspect worker health, logs and assets before deciding whether recovery is possible."
         )
+        recovered_success = False
+        director_audit = temp / "neo-director-audit.jsonl"
         if os.environ.get("DEEPSEEK_API_KEY","").strip():
-            advisor = run([sys.executable,"scripts/deepseek_agent.py","--error",failure,"--context",context],
-                          capture_output=True,check=False,timeout=55)
-            if advisor.stdout: print(advisor.stdout[-12000:],flush=True)
-            if advisor.stderr: print(advisor.stderr[-4000:],file=sys.stderr,flush=True)
+            director_cmd = [
+                sys.executable, "scripts/deepseek_agent.py",
+                "--error", failure, "--context", context,
+                "--mission", "docs/NEO_MISSION.md",
+            ]
+            if instance is not None and locals().get("ssh_base"):
+                director_cmd += ["--ssh-command-json", json.dumps(ssh_base)]
+            director_env = env.copy()
+            director_env["NEO_DIRECTOR_AUDIT"] = str(director_audit)
+            left = max(1, int(deadline-time.monotonic()))
+            print(f"NEO_DIRECTOR_TAKING_CONTROL instance={instance} remaining_seconds={left}",flush=True)
+            advisor = run(director_cmd, env=director_env, capture_output=True,
+                          check=False, timeout=left)
+            if advisor.stdout: print(advisor.stdout[-18000:],flush=True)
+            if advisor.stderr: print(advisor.stderr[-5000:],file=sys.stderr,flush=True)
         else:
-            print("DEEPSEEK_DIAGNOSIS_SKIPPED: DEEPSEEK_API_KEY GitHub Actions secret is not configured.",flush=True)
-        if slow_host_retry and instance is None:
-            left=deadline-time.monotonic()
-            if left>180:
-                print(f"RENTING_NEXT_GPU_HOST remaining_runtime_seconds={left:.0f}",flush=True)
-                if agent:
-                    run(["ssh-agent","-k"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False)
-                    agent=False
-                shutil.rmtree(temp,ignore_errors=True)
-                os.execv(sys.executable,[sys.executable,*sys.argv])
-            print(f"NO_RETRY_RUNTIME_REMAINING seconds={max(0,left):.0f}",flush=True)
+            print("NEO_DIRECTOR_UNAVAILABLE: DEEPSEEK_API_KEY secret is not configured; worker retained until bounded cleanup.",flush=True)
+
+        # If the Director explicitly relaunched the generation stage, keep
+        # monitoring that same detached process and collect its output.
+        restart_requested = False
+        if director_audit.exists():
+            try:
+                for line in director_audit.read_text(encoding="utf-8").splitlines():
+                    event = json.loads(line)
+                    if event.get("tool") == "gpu_resume_generation" and event.get("ok"):
+                        restart_requested = True
+            except Exception as audit_error:
+                print(f"NEO_DIRECTOR_AUDIT_READ_FAILED: {audit_error}",flush=True)
+        if restart_requested and instance is not None and locals().get("ssh_base"):
+            print("NEO_DIRECTOR_RESTART_CONFIRMED; monitoring same GPU worker.",flush=True)
+            while time.monotonic() < deadline:
+                left = max(1, int(deadline-time.monotonic()))
+                poll_cmd = (
+                    "if [ -f /tmp/neo-hunyuan-director.exit ]; then "
+                    "echo DIRECTOR_EXIT_CODE=$(cat /tmp/neo-hunyuan-director.exit); "
+                    "else echo DIRECTOR_GENERATION_RUNNING; fi; "
+                    "tail -n 45 /tmp/neo-hunyuan-director.log 2>/dev/null || true"
+                )
+                poll = run(list(ssh_base)+["bash -lc "+shlex.quote(poll_cmd)],env=env,
+                           capture_output=True,check=False,timeout=min(35,left))
+                output = poll.stdout or ""
+                print(output[-7000:],flush=True)
+                match = re.search(r"DIRECTOR_EXIT_CODE=(-?\\d+)",output)
+                if match:
+                    if int(match.group(1)) == 0:
+                        found = run(list(ssh_base)+["bash -lc "+shlex.quote(
+                            "find /workspace/neo-data/outputs/hunyuan -maxdepth 1 -type f -name '*.mp4' -print -quit"
+                        )],env=env,capture_output=True,check=False,timeout=min(30,max(1,left))).stdout.strip()
+                        if found:
+                            local = out/"hunyuan_t2v.mp4"
+                            with local.open("wb") as stream:
+                                cp = run(list(ssh_base)+["cat "+shlex.quote(found)],env=env,
+                                         stdout=stream,stderr=subprocess.PIPE,check=False,
+                                         timeout=min(120,max(1,left)))
+                            if cp.returncode == 0 and local.exists() and local.stat().st_size > 0:
+                                print(f"VIDEO_OUTPUT={local} BYTES={local.stat().st_size} RECOVERED_BY_DEEPSEEK=true",flush=True)
+                                recovered_success = True
+                    break
+                time.sleep(min(15,max(1,left)))
+        if recovered_success:
+            print("NEO_DIRECTOR_RECOVERY_SUCCESS; returning successful workflow result.",flush=True)
+            return 0
+        print("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; preserving original failure evidence. The current worker will be cleaned up at the approved deadline/exit to prevent unbounded billing.",flush=True)
         raise
     finally:
         if instance is not None:
