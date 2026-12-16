@@ -422,7 +422,7 @@ TOOLS = [
     {"type":"function","function":{"name":"vast_search_offers","description":"Search the live Vast market and return compatible RTX Ti 16GB offers within the approved hard limits.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":False}}},
     {"type":"function","function":{"name":"vast_rent_selected_offer","description":"Rent exactly one offer returned by vast_search_offers; controller rechecks spending limits and blocks duplicate rentals.","parameters":{"type":"object","properties":{"offer_id":{"type":"string"}},"required":["offer_id"],"additionalProperties":False}}},
     *[
-        {"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": ({"prompt": {"type": "string"}} if name == "gpu_resume_generation" else {}), "required": (["prompt"] if name == "gpu_resume_generation" else []), "additionalProperties": False}}}
+        {"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": ({"prompt": {"type": "string"}} if name in {"gpu_resume_generation", "gpu_start_generation"} else {}), "required": (["prompt"] if name in {"gpu_resume_generation", "gpu_start_generation"} else []), "additionalProperties": False}}}
         for name, description in [
             ("gpu_health", "Inspect GPU, CUDA driver status, disk, memory and processes on the current rented worker."),
             ("gpu_logs", "Read the current remote generation logs and exit markers."),
@@ -431,6 +431,7 @@ TOOLS = [
             ("gpu_run_regression_tests", "Run the repository Hunyuan regression tests on the current worker."),
             ("gpu_cuda_smoke", "Run a bounded CUDA tensor smoke test on the current worker."),
             ("gpu_resume_generation", "Relaunch the Hunyuan generation script on the same worker; existing complete weights are reused."),
+            ("gpu_start_generation", "Start the initial Hunyuan generation on the authenticated worker; holds the same process lock and writes the same PID/exit files monitored by the runner."),
         ]
     ],
 ]
@@ -469,7 +470,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
             "Inspect its GPU/CUDA health, existing model assets, process state and logs; research official "
             "HunyuanVideo 1.5 480p T2V requirements and the free English audio stage. "
             "If the English WAV is not already present, call generate_english_voice using the requested dialogue and voice before large model weights are downloaded. "
-            "Do not call gpu_resume_generation: the orchestrator will start generation exactly once after your report. "
+            "After checking GPU health and assets, you must start the initial video generation yourself with gpu_start_generation exactly once. The orchestrator only monitors your process and must not launch a duplicate. "
             "Do not rent, replace, stop, destroy, or change the worker. Report blockers clearly with evidence URLs "
             "and provide the next stage handoff. Keep all verified assets and partial downloads."
         )
@@ -545,7 +546,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                 elif name.startswith("gpu_"):
                     if phase == "preflight" and name not in {
                         "gpu_health", "gpu_logs", "gpu_generation_status",
-                        "gpu_disk_assets", "gpu_run_regression_tests", "gpu_cuda_smoke"
+                        "gpu_disk_assets", "gpu_run_regression_tests", "gpu_cuda_smoke", "gpu_start_generation"
                     }:
                         raise RuntimeError("Preflight is read-only on the worker; generation launch belongs to the orchestrator.")
                     if phase == "live" and name not in {
