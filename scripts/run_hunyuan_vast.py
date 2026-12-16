@@ -307,11 +307,17 @@ def main():
                 "NEO_BUDGET_USD":str(a.budget_usd),
                 "NEO_MAX_HOURS":str(a.max_hours),
                 "NEO_DISK_GB":str(max(a.disk_gb,300)),
-                "NEO_DIRECTOR_GPU_DECISION_PATH":str(decision_path)
+                "NEO_DIRECTOR_GPU_DECISION_PATH":str(decision_path),
+                "NEO_AUDIO_OUTPUT_PATH":str(out/"dialogue.wav"),
+                "NEO_DEFAULT_DIALOGUE":os.environ.get("ENGLISH_DIALOGUE","Hey, my friend! Welcome to Zimbabwe. Today is a beautiful day in the bush."),
+                "NEO_DEFAULT_VOICE":os.environ.get("PIPER_VOICE","en_US-lessac-medium")
             })
             acquire_context={
                 "mission":"Select and rent the best verified RTX Ti 16GB GPU for the HunyuanVideo 1.5 production job.",
                 "video_prompt":a.prompt,
+                "default_english_dialogue":acquire_env["NEO_DEFAULT_DIALOGUE"],
+                "default_english_voice":acquire_env["NEO_DEFAULT_VOICE"],
+                "audio_output_path":str(out/"dialogue.wav"),
                 "hard_limits":{"max_hourly_usd":a.max_hourly_usd,"total_budget_usd":a.budget_usd,
                     "max_hours":a.max_hours,"minimum_vram_gib":15,"maximum_vram_gib":17,
                     "minimum_system_ram_gib":64,"minimum_disk_gb":max(a.disk_gb,300),
