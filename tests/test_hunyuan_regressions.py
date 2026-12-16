@@ -131,7 +131,7 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertNotIn('"RTX 4060 TI" in name', RUNNER)
         self.assertIn("gpu_ram >= 23*1024", RUNNER)
         self.assertIn("rejected_by_filter=", RUNNER)
-        self.assertIn('"vram":15.5*1024 <= gpu_ram < 17*1024', RUNNER)
+        self.assertIn('"vram":gpu_ram >= 23*1024', RUNNER)
         self.assertIn("No verified RTX 4090/3090 24GB offer", RUNNER)
         self.assertIn("cpu_ram >= 64*1024", RUNNER)
         self.assertIn("disk_gb >= max(a.disk_gb,300)", RUNNER)
