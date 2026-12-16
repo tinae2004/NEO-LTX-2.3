@@ -46,6 +46,31 @@ def main():
         if not r.ok: raise RuntimeError(f"Vast API {method} {path}: HTTP {r.status_code} {r.text[:500]}")
         return r.json() if r.text.strip() else {}
 
+    # Read-only account telemetry. Never print API keys or the full account payload.
+    _last_balance_log = 0.0
+    def log_vast_balance(stage, force=False):
+        nonlocal _last_balance_log
+        now = time.monotonic()
+        if not force and now - _last_balance_log < 60:
+            return
+        try:
+            account = api("GET", "/users/current/", timeout=20)
+            balance = account.get("balance")
+            credit = account.get("credit")
+            def money(value):
+                try: return f"{float(value):.4f}"
+                except (TypeError, ValueError): return "unavailable"
+            print(
+                f"VAST_ACCOUNT_BALANCE stage={stage} balance_usd={money(balance)} "
+                f"credit_usd={money(credit)}",
+                flush=True
+            )
+            _last_balance_log = now
+        except Exception as balance_error:
+            print(f"VAST_ACCOUNT_BALANCE_UNAVAILABLE stage={stage} error={type(balance_error).__name__}: {balance_error}", flush=True)
+
+    log_vast_balance("before_market_search", force=True)
+
     blacklist_path=Path("gpu-host-blacklist.json")
     try:
         blacklist_data=json.loads(blacklist_path.read_text()) if blacklist_path.exists() else {"hosts":[]}
@@ -206,6 +231,7 @@ def main():
             raise RuntimeError(f"No current offer could be rented after refreshing Vast offers. Last error: {last}")
         rate=float(selected.get("dph_total",selected.get("dph")))
         print(f"RENTED instance={instance} gpu={selected.get('gpu_name')} hourly_usd={rate:.4f}",flush=True)
+        log_vast_balance("after_rental", force=True)
         print(f"GPU_RUNTIME_DEADLINE_SECONDS={max(0,deadline-time.monotonic()):.0f} remaining (shared across retries, boot, SSH, setup, downloads, generation and transfer)",flush=True)
         def get_instance():
             d=api("GET",f"/instances/{instance}/",timeout=min(15,remaining_seconds("instance status check"))); x=d.get("instances",d)
@@ -432,6 +458,7 @@ PY"""
         last_tail=""
         while True:
             remaining=remaining_seconds("remote dependency installation, model downloads and video generation")
+            log_vast_balance("generation_monitor")
             if not ssh_base:
                 print("SSH_ENDPOINT_UNAVAILABLE; retrying discovery without restarting remote job.",flush=True)
                 time.sleep(min(10,remaining_seconds("SSH reconnect wait")))
@@ -501,10 +528,12 @@ PY"""
         hf_speed_match = re.search(r"SLOW_HF_DOWNLOAD_HOST: ([0-9.]+) MB/s", failure)
         if instance is not None:
             try:
+                log_vast_balance("before_failure_cleanup", force=True)
                 print(f"DESTROYING_INSTANCE_BEFORE_DIAGNOSIS={instance}",flush=True)
                 api("DELETE",f"/instances/{instance}/")
                 print("DESTROY_REQUEST_ACCEPTED",flush=True)
                 instance=None
+                log_vast_balance("after_failure_cleanup", force=True)
             except Exception as destroy_error:
                 detail=str(destroy_error).lower()
                 if "no_such_instance" in detail or "http 404" in detail:
@@ -547,8 +576,10 @@ PY"""
     finally:
         if instance is not None:
             try:
+                log_vast_balance("before_final_cleanup", force=True)
                 print(f"DESTROYING_INSTANCE={instance}",flush=True); api("DELETE",f"/instances/{instance}/")
                 print("DESTROY_REQUEST_ACCEPTED",flush=True)
+                log_vast_balance("after_final_cleanup", force=True)
             except Exception as e:
                 detail=str(e).lower()
                 if "no_such_instance" in detail or "http 404" in detail:
