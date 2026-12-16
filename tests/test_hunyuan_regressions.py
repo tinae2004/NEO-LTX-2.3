@@ -90,7 +90,8 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertNotIn("snapshot_download(", DOWNLOADER)
 
     def test_remote_download_survives_ssh_disconnect(self):
-        self.assertIn("nohup bash -lc", RUNNER)
+        self.assertIn("nohup bash -lc", (ROOT / "scripts/deepseek_agent.py").read_text())
+        self.assertIn("NEO_RUNNER_MONITOR_ONLY=true", RUNNER)
         self.assertIn("HUNYUAN_PROCESS_STATE=alive", RUNNER)
         self.assertIn("SSH_POLL_DISCONNECTED", RUNNER)
         self.assertIn("SSH_RECONNECT_PENDING", RUNNER)
@@ -240,18 +241,20 @@ class HunyuanRegressionTests(unittest.TestCase):
     def test_reconnect_does_not_restart_an_existing_generation(self):
         self.assertIn("if not existing_state:", RUNNER)
         self.assertIn('vastai","create","ssh-key', RUNNER)
-        self.assertIn("HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING", RUNNER)
-        self.assertIn("HUNYUAN_PREVIOUS_RUN_ALREADY_SUCCEEDED", RUNNER)
-        self.assertIn("HUNYUAN_PREVIOUS_RUN_FAILED_EXIT", RUNNER)
-        self.assertIn("flock -n", RUNNER)
+        self.assertIn("PERSISTED_WORKER_RECONNECT", RUNNER)
+        self.assertIn("HUNYUAN_DIRECTOR_STAGE_ALIVE", RUNNER)
+        self.assertIn("NEO_RUNNER_MONITOR_ONLY=true", RUNNER)
+        self.assertNotIn("nohup bash -lc", RUNNER)
+        self.assertIn("gpu_start_generation", (ROOT / "scripts/deepseek_agent.py").read_text())
         self.assertNotIn('pgrep -af "[r]un_hunyuan_t2v_16gb.sh"', RUNNER)
 
     def test_generation_launcher_uses_a_real_process_lock_not_self_matching_pgrep(self):
         agent = (ROOT / "scripts/deepseek_agent.py").read_text()
         self.assertIn("neo-hunyuan-generation-{instance}.lock", RUNNER)
-        self.assertIn("flock -n", RUNNER)
-        self.assertIn("neo-hunyuan-director.lock", agent)
+        self.assertIn("neo-hunyuan-generation-{instance}.lock", RUNNER)
         self.assertIn("flock -n", agent)
+        self.assertIn("HUNYUAN_DIRECTOR_GENERATION_STARTED", agent)
+        self.assertNotIn("nohup bash -lc", RUNNER)
         self.assertNotIn("pgrep -af", RUNNER)
         self.assertNotIn("pgrep -af", agent)
         self.assertIn("HUNYUAN_LOCK_ACQUIRE_FAILED", RUNNER)
