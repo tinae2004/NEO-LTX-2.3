@@ -753,19 +753,20 @@ PY"""
         if instance is not None and not preserve_instance:
             try:
                 log_vast_balance("before_final_cleanup", force=True)
-                print(f"DESTROYING_INSTANCE={instance}",flush=True); api("DELETE",f"/instances/{instance}/")
+                print(f"DESTROYING_INSTANCE={instance}",flush=True)
+                api("DELETE",f"/instances/{instance}/")
                 print("DESTROY_REQUEST_ACCEPTED",flush=True)
                 if persistent_mode:
                     clear_worker_state()
                 log_vast_balance("after_final_cleanup", force=True)
-        elif instance is not None and preserve_instance:
-            print(f"PERSISTENT_WORKER_RETAINED instance={instance}; verified assets and partial downloads remain on the same worker until the original expiry.",flush=True)
             except Exception as e:
                 detail=str(e).lower()
                 if "no_such_instance" in detail or "http 404" in detail:
                     print(f"INSTANCE_ALREADY_GONE instance={instance}; no active Vast contract remains.",flush=True)
                 else:
                     print(f"CRITICAL_DESTROY_FAILURE instance={instance}: {e}",file=sys.stderr,flush=True)
+        elif instance is not None and preserve_instance:
+            print(f"PERSISTENT_WORKER_RETAINED instance={instance}; verified assets and partial downloads remain on the same worker until the original expiry.",flush=True)
         if agent: run(["ssh-agent","-k"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False)
         shutil.rmtree(temp,ignore_errors=True)
 
