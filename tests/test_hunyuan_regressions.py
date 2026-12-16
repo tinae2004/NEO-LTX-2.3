@@ -181,6 +181,11 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("/actions/workflows/hunyuan-t2v-16gb.yml/runs", agent)
         self.assertIn("actions: read", WORKFLOW)
 
+    def test_director_recovery_attempts_are_bounded(self):
+        agent = (ROOT / "scripts/deepseek_agent.py").read_text()
+        self.assertIn("recovery_attempts >= 2", agent)
+        self.assertIn("two same-worker generation attempts", agent)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
