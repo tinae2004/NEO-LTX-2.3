@@ -310,6 +310,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
         for call in calls:
             fn = call.get("function", {})
             name = fn.get("name", "")
+            args: dict[str, Any] = {}
             try:
                 args = json.loads(fn.get("arguments") or "{}")
                 if not isinstance(args, dict):
@@ -319,6 +320,8 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                         result: Any = research_web(args["query"])
                     elif name == "research_github":
                         result = research_github(args["query"])
+                    elif name == "research_run_history":
+                        result = research_run_history()
                     else:
                         result = fetch_source(args["url"])
                 elif name.startswith("gpu_"):
