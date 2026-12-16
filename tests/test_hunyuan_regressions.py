@@ -139,7 +139,7 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("transient_failed_offers", RUNNER)
 
     def test_ledger_preserves_the_current_failure_and_policy(self):
-        self.assertEqual(LEDGER["last_reviewed_run"], 91)
+        self.assertEqual(LEDGER["last_reviewed_run"], 92)
         self.assertTrue(any(item["run"] == 91 for item in LEDGER["known_failures"]))
         self.assertTrue(any("65 MB/s" in rule for rule in LEDGER["invariants"]))
 
