@@ -1,0 +1,158 @@
+name: NEO Independent DeepSeek Supervisor
+
+on:
+  workflow_run:
+    workflows: ["NEO Hunyuan T2V - 16GB GPU Marketplace"]
+    types: [completed]
+    branches: [hunyuan-t2v-16gb]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: neo-deepseek-supervisor-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  supervise:
+    if: ${{ github.event.workflow_run.conclusion != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact failed revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Install supervisor dependency
+        run: python -m pip install --disable-pip-version-check requests
+
+      - name: Collect failed run logs and ask DeepSeek
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          python - <<'PY'
+          import io, json, os, re, sys, zipfile
+          from pathlib import Path
+          import requests
+
+          repo = os.environ["REPOSITORY"]
+          run_id = os.environ["RUN_ID"]
+          gh = requests.Session()
+          gh.headers.update({
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          })
+          base = f"https://api.github.com/repos/{repo}"
+          run = gh.get(f"{base}/actions/runs/{run_id}", timeout=25)
+          run.raise_for_status()
+          run_data = run.json()
+          jobs_response = gh.get(f"{base}/actions/runs/{run_id}/jobs",
+                                 params={"per_page": 100}, timeout=25)
+          jobs_response.raise_for_status()
+          jobs = jobs_response.json().get("jobs", [])
+          summary = []
+          for job in jobs:
+              summary.append({
+                  "name": job.get("name"), "status": job.get("status"),
+                  "conclusion": job.get("conclusion"),
+                  "started_at": job.get("started_at"), "completed_at": job.get("completed_at"),
+                  "steps": [{"name": s.get("name"), "status": s.get("status"),
+                             "conclusion": s.get("conclusion")} for s in job.get("steps", [])],
+              })
+          logs_response = gh.get(f"{base}/actions/runs/{run_id}/logs",
+                                 headers={"Accept": "application/vnd.github+json"},
+                                 timeout=45)
+          logs_response.raise_for_status()
+          chunks = []
+          with zipfile.ZipFile(io.BytesIO(logs_response.content)) as archive:
+              for name in archive.namelist():
+                  if name.endswith("/"):
+                      continue
+                  raw = archive.read(name).decode("utf-8", errors="replace")
+                  chunks.append(f"\n===== {name} =====\n" + raw[-60000:])
+          logs = "\n".join(chunks)[-180000:]
+          logs = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._-]+", r"\1[REDACTED]", logs)
+          logs = re.sub(r"(?i)(api[_-]?key|token|password)(\s*[:=]\s*)[^\s,;]+",
+                        r"\1\2[REDACTED]", logs)
+          Path("deepseek-supervisor-report.md").write_text(
+              "# NEO Independent DeepSeek Supervisor\n\n"
+              f"- Run: #{run_data.get('run_number')} ({run_id})\n"
+              f"- Conclusion: {run_data.get('conclusion')}\n"
+              f"- Event: {run_data.get('event')}\n"
+              f"- Branch: {run_data.get('head_branch')}\n"
+              f"- Commit: {run_data.get('head_sha')}\n"
+              f"- URL: {run_data.get('html_url')}\n\n"
+              "## Job and step outcomes\n\n"
+              + json.dumps(summary, indent=2) + "\n\n## DeepSeek analysis\n",
+              encoding="utf-8"
+          )
+          key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+          if not key:
+              report = "\nDEEPSEEK_API_KEY is missing; supervisor could collect logs but could not consult DeepSeek.\n"
+          else:
+              mission_path = Path("docs/NEO_MISSION.md")
+              director_path = Path("docs/DEEPSEEK_GPU_DIRECTOR.md")
+              ledger_path = Path("hunyuan-failure-ledger.json")
+              mission = mission_path.read_text(errors="replace") if mission_path.exists() else "Mission file missing."
+              director = director_path.read_text(errors="replace") if director_path.exists() else "Director policy file missing."
+              ledger = ledger_path.read_text(errors="replace") if ledger_path.exists() else "No failure ledger found."
+              prompt = (
+                  "Analyze this completed failed/cancelled NEO Hunyuan 16GB workflow. "
+                  "You are an independent supervisor and must act even if the main GPU runner never started. "
+                  "Separate confirmed facts, likely causes, and unknowns. Determine whether cancellation was external, "
+                  "whether setup/tests/provisioning/generation ran, and whether any GPU spend could have occurred. "
+                  "Use the logs and step conclusions as evidence; do not invent missing evidence. "
+                  "Give the smallest safe code/workflow fix, exact files and tests required, and a next-step handoff. "
+                  "Do NOT execute commands, modify files, rent/destroy/restart GPUs, change budgets, or claim fixes were applied. "
+                  "Never request or reveal secrets. Preserve Hunyuan 16GB architecture and the existing spending guardrails.\n\n"
+                  "=== RUN METADATA ===\n" + json.dumps({
+                      "run_id": run_id, "run_number": run_data.get("run_number"),
+                      "attempt": run_data.get("run_attempt"), "event": run_data.get("event"),
+                      "conclusion": run_data.get("conclusion"), "branch": run_data.get("head_branch"),
+                      "sha": run_data.get("head_sha"), "url": run_data.get("html_url"),
+                      "jobs": summary,
+                  }, indent=2) +
+                  "\n\n=== NEO MISSION ===\n" + mission[:14000] +
+                  "\n\n=== DIRECTOR OPERATING CONTRACT ===\n" + director[:9000] +
+                  "\n\n=== FAILURE HISTORY ===\n" + ledger[:9000] +
+                  "\n\n=== COMPLETE AVAILABLE JOB LOGS (tail per job) ===\n" + logs
+              )
+              response = requests.post(
+                  "https://api.deepseek.com/chat/completions",
+                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+                  json={"model": os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"),
+                        "messages": [
+                            {"role": "system", "content": "You are NEO's independent technical supervisor. Be evidence-driven, critical, and precise. Never claim actions you did not perform."},
+                            {"role": "user", "content": prompt},
+                        ],
+                        "temperature": 0.1, "max_tokens": 3000},
+                  timeout=100,
+              )
+              response.raise_for_status()
+              report = response.json()["choices"][0]["message"].get("content", "DeepSeek returned an empty report.")
+          with open("deepseek-supervisor-report.md", "a", encoding="utf-8") as stream:
+              stream.write(report + "\n")
+          print(report)
+          PY
+
+      - name: Publish supervisor report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neo-deepseek-supervisor-${{ github.event.workflow_run.id }}
+          path: deepseek-supervisor-report.md
+          if-no-files-found: warn
+          retention-days: 14
