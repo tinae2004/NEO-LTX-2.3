@@ -408,29 +408,22 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
         return _remote(ssh, command, 45)
     if name == "gpu_resume_generation":
         prompt = args.get("prompt")
-        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 3000:
+        if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>3000:
             raise ValueError("A non-empty prompt up to 3000 characters is required.")
-        # Resume only by relaunching the existing script on this same worker.
-        # Its model downloader checks for already verified weights and skips them.
-        safe_prompt = __import__("shlex").quote(prompt)
-        lock_file = "/tmp/neo-hunyuan-director.lock"
-        pid_file = "/tmp/neo-hunyuan-director.pid"
-        wrapper = (
-            "exec 9>" + __import__("shlex").quote(lock_file) +
-            "; flock -n 9 || { echo DIRECTOR_LOCK_ACQUIRE_FAILED; exit 73; }; "
-            "printf \"%s\\n\" \"$BASHPID\" > " + __import__("shlex").quote(pid_file) +
-            "; cd /workspace/neo && ./scripts/run_hunyuan_t2v_16gb.sh " + safe_prompt +
-            '; rc=$?; printf "%s\\n" "$rc" > /tmp/neo-hunyuan-director.exit; exit "$rc"'
+        if not instance_id:
+            raise RuntimeError("NEO_GPU_INSTANCE_ID is missing; refusing to resume an unbound worker.")
+        qstatus=__import__("shlex").quote(status_file)
+        qpid=__import__("shlex").quote(pid_file)
+        qlock=__import__("shlex").quote(lock_file)
+        prepare=(
+            "if [ -s "+qpid+" ] && kill -0 $(cat "+qpid+") 2>/dev/null; then echo HUNYUAN_RECOVERY_BLOCKED_PROCESS_STILL_ALIVE; exit 9; fi; "
+            "if ! flock -n "+qlock+" -c true; then echo HUNYUAN_RECOVERY_BLOCKED_LOCK_HELD; exit 9; fi; "
+            "if [ -f "+qstatus+" ]; then rc=$(cat "+qstatus+"); "
+            "if [ \"$rc\" = \"0\" ]; then echo HUNYUAN_PREVIOUS_GENERATION_ALREADY_SUCCEEDED; exit 8; fi; "
+            "rm -f "+qstatus+"; echo HUNYUAN_FAILED_STATUS_CLEARED_FOR_SAME_WORKER_RECOVERY; fi"
         )
-        command = (
-            "cd /workspace/neo && mkdir -p /workspace/neo-data/outputs/hunyuan && "
-            "if flock -n " + __import__("shlex").quote(lock_file) + " -c true; then "
-            "rm -f /tmp/neo-hunyuan-director.exit " + __import__("shlex").quote(pid_file) + " && "
-            "nohup bash -lc " + __import__("shlex").quote(wrapper) +
-            " > /tmp/neo-hunyuan-director.log 2>&1 < /dev/null & echo DIRECTOR_RESTART_LAUNCHED; "
-            "else echo GENERATION_ALREADY_RUNNING; exit 4; fi"
-        )
-        return _remote(ssh, command, 45)
+        _remote(ssh,prepare,45)
+        return execute_gpu_action("gpu_start_generation",args,ssh)
     raise ValueError(f"Unknown GPU action: {name}")
 
 
