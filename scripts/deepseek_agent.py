@@ -484,7 +484,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
             "Inspect its GPU/CUDA health, existing model assets, process state and logs; research official "
             "HunyuanVideo 1.5 480p T2V requirements and the free English audio stage. "
             "If the English WAV is not already present, call generate_english_voice using the requested dialogue and voice before large model weights are downloaded. "
-            "After checking GPU health and assets, you must start the initial video generation yourself with gpu_start_generation exactly once. The orchestrator only monitors your process and must not launch a duplicate. "
+            "After checking GPU health and assets, inspect the instance-specific process lock and exit status. If no prior generation exists, start it yourself with gpu_start_generation. If a previous generation failed and no process is alive, recover it with gpu_resume_generation. Never duplicate a live process. The orchestrator only monitors your process. "
             "Do not rent, replace, stop, destroy, or change the worker. Report blockers clearly with evidence URLs "
             "and provide the next stage handoff. Keep all verified assets and partial downloads."
         )
@@ -560,7 +560,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                 elif name.startswith("gpu_"):
                     if phase == "preflight" and name not in {
                         "gpu_health", "gpu_logs", "gpu_generation_status",
-                        "gpu_disk_assets", "gpu_run_regression_tests", "gpu_cuda_smoke", "gpu_start_generation"
+                        "gpu_disk_assets", "gpu_run_regression_tests", "gpu_cuda_smoke", "gpu_start_generation", "gpu_resume_generation"
                     }:
                         raise RuntimeError("Preflight permits inspection, English voice generation and one initial generation launch through the named controller action.")
                     if phase == "live" and name not in {
