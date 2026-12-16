@@ -46,6 +46,56 @@ def main():
         if not r.ok: raise RuntimeError(f"Vast API {method} {path}: HTTP {r.status_code} {r.text[:500]}")
         return r.json() if r.text.strip() else {}
 
+    # Durable worker metadata lives in the repository; SSH private material
+    # is supplied only through the NEO_GPU_SSH_PRIVATE_KEY Actions secret.
+    persistent_key = os.environ.get("NEO_GPU_SSH_PRIVATE_KEY", "").strip()
+    persistent_mode = bool(persistent_key)
+    state_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    state_branch = os.environ.get("GITHUB_REF_NAME", "hunyuan-t2v-16gb")
+    gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    state_url = f"https://api.github.com/repos/{state_repo}/contents/neo-vast-worker-state.json"
+    gh = requests.Session()
+    if gh_token:
+        gh.headers.update({"Authorization": f"Bearer {gh_token}", "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2022-11-28"})
+    def read_worker_state():
+        if not (persistent_mode and state_repo and gh_token):
+            return None
+        response = gh.get(state_url, params={"ref": state_branch}, timeout=25)
+        if response.status_code == 404:
+            return None
+        if not response.ok:
+            raise RuntimeError(f"Persistent worker state read failed: HTTP {response.status_code}")
+        import base64
+        payload = response.json()
+        raw = base64.b64decode(payload.get("content", "")).decode("utf-8")
+        return json.loads(raw), payload.get("sha")
+    def write_worker_state(data):
+        if not (persistent_mode and state_repo and gh_token):
+            raise RuntimeError("Persistent mode requires GITHUB_TOKEN and GITHUB_REPOSITORY.")
+        import base64
+        current = gh.get(state_url, params={"ref": state_branch}, timeout=25)
+        sha = current.json().get("sha") if current.status_code == 200 else None
+        if current.status_code not in (200, 404):
+            raise RuntimeError(f"Persistent worker state lookup failed: HTTP {current.status_code}")
+        body = {"message": "Persist NEO Vast worker identity", "branch": state_branch,
+                "content": base64.b64encode((json.dumps(data, indent=2) + "\\n").encode()).decode()}
+        if sha:
+            body["sha"] = sha
+        saved = gh.put(state_url, json=body, timeout=25)
+        if not saved.ok:
+            raise RuntimeError(f"Persistent worker state write failed: HTTP {saved.status_code} {saved.text[:300]}")
+    def clear_worker_state():
+        current = gh.get(state_url, params={"ref": state_branch}, timeout=25)
+        if current.status_code == 404:
+            return
+        if not current.ok:
+            raise RuntimeError(f"Persistent worker state clear lookup failed: HTTP {current.status_code}")
+        deleted = gh.delete(state_url, json={"message": "Clear completed NEO Vast worker state",
+                            "sha": current.json()["sha"], "branch": state_branch}, timeout=25)
+        if not deleted.ok:
+            raise RuntimeError(f"Persistent worker state clear failed: HTTP {deleted.status_code} {deleted.text[:300]}")
+
     # Read-only account telemetry. Never print API keys or the full account payload.
     _last_balance_log = 0.0
     def log_vast_balance(stage, force=False):
@@ -186,10 +236,32 @@ def main():
             flush=True
         )
         return found
-    candidates=find_candidates()
-    if not candidates: raise SystemExit("No verified 16GB GPU offer meets all limits. No rental made.")
+    worker_state_record = read_worker_state() if persistent_mode else None
+    existing_state = worker_state_record[0] if worker_state_record else None
+    existing_instance = str(existing_state.get("instance_id")) if existing_state else ""
+    existing_expiry = float(existing_state.get("expires_at_epoch", 0) or 0) if existing_state else 0
+    if existing_state and existing_expiry <= time.time():
+        print(f"PERSISTED_WORKER_EXPIRED instance={existing_instance}; refusing reuse past its original approved expiry.", flush=True)
+        api("DELETE", f"/instances/{int(existing_instance)}/")
+        clear_worker_state()
+        existing_state = None
+        existing_instance = ""
+    if existing_state:
+        # A saved contract is reused only if its original approval still covers
+        # the rate and expiry. Never silently extend its lifetime on a new run.
+        saved_rate = float(existing_state.get("hourly_usd", 0) or 0)
+        if saved_rate <= 0 or saved_rate > a.max_hourly_usd:
+            raise SystemExit("PERSISTED_WORKER_RATE_EXCEEDS_CURRENT_APPROVAL; worker state retained. Increase approval explicitly or expire/stop it.")
+        deadline = min(deadline, time.monotonic() + max(0, existing_expiry - time.time()))
+        print(f"PERSISTED_WORKER_RECONNECT instance={existing_instance} remaining_seconds={max(0,existing_expiry-time.time()):.0f}", flush=True)
+        candidates = []
+    else:
+        candidates=find_candidates()
+        if not candidates: raise SystemExit("No verified 16GB GPU offer meets all limits. No rental made.")
     out=Path(a.output_dir); out.mkdir(parents=True,exist_ok=True)
     temp=Path(tempfile.mkdtemp(prefix="neo-hunyuan-")); instance=None; agent=False
+    preserve_instance = False
+    recovered_success = False
     try:
         env=os.environ.copy()
         ag=run(["ssh-agent","-s"],capture_output=True)
@@ -197,9 +269,31 @@ def main():
         if "SSH_AUTH_SOCK" not in env: raise RuntimeError("ssh-agent failed")
         agent=True
         run(["vastai","set","api-key",key],env=env)
-        kp=temp/"key"; run(["ssh-keygen","-q","-t","ed25519","-N","","-f",str(kp)])
-        run(["vastai","create","ssh-key",Path(str(kp)+".pub").read_text().strip()],env=env)
+        kp=temp/"key"
+        if persistent_mode:
+            kp.write_text(persistent_key + "\\n", encoding="utf-8")
+            kp.chmod(0o600)
+            pub = run(["ssh-keygen","-y","-f",str(kp)],capture_output=True).stdout.strip()
+            if not pub:
+                raise RuntimeError("NEO_GPU_SSH_PRIVATE_KEY is invalid or passphrase protected.")
+        else:
+            run(["ssh-keygen","-q","-t","ed25519","-N","","-f",str(kp)])
+            pub = Path(str(kp)+".pub").read_text().strip()
+        run(["vastai","create","ssh-key",pub],env=env)
         selected=None; last=None; attempted=set()
+        if existing_state:
+            instance = int(existing_instance)
+            selected = existing_state.get("offer", {})
+            preserve_instance = True
+            current = api("GET", f"/instances/{instance}/", timeout=25)
+            current = current.get("instances", current)
+            if isinstance(current, list):
+                current = next((x for x in current if int(x.get("id",-1)) == instance), {})
+            state_status = str(current.get("actual_status") or current.get("status") or current.get("cur_state") or "").lower()
+            if not current or state_status in {"dead","error","exited","deleted","stopped"}:
+                clear_worker_state()
+                raise RuntimeError(f"PERSISTED_WORKER_NOT_REUSABLE status={state_status or 'missing'}; state cleared; operator must dispatch a new rental.")
+        else:
         # Vast offers are ephemeral: refresh the market when an ask disappears.
         for refresh_round in range(5):
             if refresh_round:
@@ -229,6 +323,19 @@ def main():
                 break
         if instance is None:
             raise RuntimeError(f"No current offer could be rented after refreshing Vast offers. Last error: {last}")
+        if instance is None:
+            raise RuntimeError(f"No current offer could be rented after refreshing Vast offers. Last error: {last}")
+        if persistent_mode and not existing_state:
+            expires_at = time.time() + a.max_hours * 3600
+            write_worker_state({
+                "schema_version": 1, "instance_id": str(instance),
+                "created_at_epoch": time.time(), "expires_at_epoch": expires_at,
+                "hourly_usd": float(selected.get("dph_total", selected.get("dph", 0)) or 0),
+                "offer": selected, "branch": state_branch,
+                "policy": "Fixed original expiry; no automatic extension across workflow runs."
+            })
+            preserve_instance = True
+            print(f"PERSISTENT_WORKER_STATE_SAVED instance={instance} expires_at_epoch={expires_at:.0f}", flush=True)
         rate=float(selected.get("dph_total",selected.get("dph")))
         print(f"RENTED instance={instance} gpu={selected.get('gpu_name')} hourly_usd={rate:.4f}",flush=True)
         log_vast_balance("after_rental", force=True)
@@ -632,16 +739,23 @@ PY"""
                 time.sleep(min(15,max(1,left)))
         if recovered_success:
             print("NEO_DIRECTOR_RECOVERY_SUCCESS; returning successful workflow result.",flush=True)
+            if persistent_mode:
+                clear_worker_state()
+            preserve_instance = False
             return 0
         print("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; preserving original failure evidence. The current worker will be cleaned up at the approved deadline/exit to prevent unbounded billing.",flush=True)
         raise
     finally:
-        if instance is not None:
+        if instance is not None and not preserve_instance:
             try:
                 log_vast_balance("before_final_cleanup", force=True)
                 print(f"DESTROYING_INSTANCE={instance}",flush=True); api("DELETE",f"/instances/{instance}/")
                 print("DESTROY_REQUEST_ACCEPTED",flush=True)
+                if persistent_mode:
+                    clear_worker_state()
                 log_vast_balance("after_final_cleanup", force=True)
+        elif instance is not None and preserve_instance:
+            print(f"PERSISTENT_WORKER_RETAINED instance={instance}; verified assets and partial downloads remain on the same worker until the original expiry.",flush=True)
             except Exception as e:
                 detail=str(e).lower()
                 if "no_such_instance" in detail or "http 404" in detail:
