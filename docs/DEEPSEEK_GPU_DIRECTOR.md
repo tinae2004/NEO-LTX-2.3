@@ -1,6 +1,6 @@
 # NEO DeepSeek GPU Operations Director
 
-Status: Director v1 implementation committed; end-to-end workflow validation is pending.
+Status: Director v1 plus persistent-worker lifecycle code committed; end-to-end Vast validation is pending.
 
 ## Mission
 DeepSeek is the Director of GPU Operations and Recovery for NEO's persistent GPU worker. Its mission is to keep one approved GPU instance productive, preserve verified model assets, diagnose failures, and recover jobs without unnecessary re-rentals or repeated downloads.
@@ -59,5 +59,10 @@ Escalate to the human operator when a fix is outside the allowlist, requires a c
 ## Audit and reporting
 Every action request and execution result must record timestamp, job ID, action name, redacted arguments, validation result, exit status, duration, and output summary. Never log API keys, tokens, private SSH material, or unredacted environment variables.
 
+## Persistent worker implementation status
+The Hunyuan runner now supports a durable worker record in `neo-vast-worker-state.json` and reconnects to that exact Vast instance on a later dispatch when the repository secret `NEO_GPU_SSH_PRIVATE_KEY` is present. The private key is never written to the repository or artifacts. On ordinary failure the worker record is retained; on successful output delivery the record is cleared and the worker is destroyed. A scheduled expiry workflow checks every five minutes and requests termination at the original fixed expiry, then verifies terminal state before clearing the record. This is a bounded persistence window, not indefinite GPU hosting.
+
+The first persistent run requires the operator to create an unencrypted Ed25519 SSH private key, add its private contents as the repository Actions secret `NEO_GPU_SSH_PRIVATE_KEY`, and then dispatch the workflow. Without that secret the runner retains its legacy ephemeral-key behavior for a new worker and refuses to replace a worker if a persistent state record already exists.
+
 ## Implementation gate
-This document defines the intended role only. The current `scripts/deepseek_agent.py` is advisory and does not yet execute commands. Do not describe DeepSeek as an autonomous command executor until the authenticated GPU controller, action allowlist, audit log, recovery loop, and tests are implemented and verified.
+Code-level persistence and expiry safeguards are implemented, but end-to-end reconnection against a real Vast instance has not yet been demonstrated. Do not claim cross-run reuse is verified until the workflow has successfully rented a worker, retained it after a controlled failure, reconnected in a second run without downloading verified weights again, and cleaned it up at success or expiry.
