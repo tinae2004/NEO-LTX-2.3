@@ -90,7 +90,7 @@ jobs:
         run: |
           mkdir -p hunyuan-output
           printf 'stage=workflow_started utc=%s\n' "$(date -u +%FT%TZ)" >> stage-history.log
-          for name in VAST_API_KEY HF_TOKEN DEEPSEEK_API_KEY NEO_GPU_SSH_PRIVATE_KEY; do
+          for name in VAST_API_KEY HF_TOKEN DEEPSEEK_API_KEY; do
             if [ -z "${!name}" ]; then
               echo "REQUIRED_SECRET_MISSING=$name (value not displayed)"
               exit 1
