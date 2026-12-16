@@ -102,6 +102,10 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("kill -0", RUNNER)
         self.assertIn("HUNYUAN_PROCESS_EXITED_WITHOUT_STATUS", RUNNER)
 
+    def test_failed_stalled_worker_is_not_retained_for_idle_billing(self):
+        self.assertIn("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; destroying the failed worker now", RUNNER)
+        self.assertIn("preserve_instance = False", RUNNER)
+
     def test_remote_monitor_fails_on_sustained_no_progress(self):
         self.assertIn("no_progress_limit_seconds = 300", RUNNER)
         self.assertIn("HUNYUAN_LOG_META", RUNNER)
