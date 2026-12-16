@@ -1,6 +1,6 @@
 # NEO DeepSeek GPU Operations Director
 
-Status: architecture specification; not yet an implemented execution capability.
+Status: Director v1 implementation committed; end-to-end workflow validation is pending.
 
 ## Mission
 DeepSeek is the Director of GPU Operations and Recovery for NEO's persistent GPU worker. Its mission is to keep one approved GPU instance productive, preserve verified model assets, diagnose failures, and recover jobs without unnecessary re-rentals or repeated downloads.
@@ -34,7 +34,7 @@ Initial allowlisted action classes:
 - verify_model_assets
 - write_failure_report
 
-Raw arbitrary shell, arbitrary downloads, secret access, permission changes, firewall changes, SSH-key changes, GPU rental/destruction, persistent-volume deletion, budget changes, and unreviewed repository writes are prohibited.
+Raw arbitrary shell, arbitrary downloads, secret access, permission changes, firewall changes, SSH-key changes, GPU rental/destruction, persistent-volume deletion, budget changes, and unreviewed repository writes are not exposed as model tools. This keeps the Director's research and planning broad while limiting the blast radius of mistaken or injected commands.
 
 ## Research and escalation
 For unknown failures DeepSeek should:
