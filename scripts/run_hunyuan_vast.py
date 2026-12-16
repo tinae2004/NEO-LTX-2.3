@@ -742,6 +742,7 @@ PY"""
                 ]
                 director_env = env.copy()
                 director_env["NEO_DIRECTOR_AUDIT"] = str(out/"neo-director-live-audit.jsonl")
+                director_env["NEO_GPU_INSTANCE_ID"] = str(instance)
                 try:
                     director = run(director_cmd, env=director_env, capture_output=True,
                                    check=False, timeout=min(100, remaining_seconds("DeepSeek live supervision")))
