@@ -198,6 +198,11 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("PERSISTENT_WORKER_RETAINED", RUNNER)
         self.assertIn("clear_worker_state()", RUNNER)
 
+    def test_reconnect_does_not_restart_an_existing_generation(self):
+        self.assertIn("HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING", RUNNER)
+        self.assertIn("HUNYUAN_PREVIOUS_RUN_ALREADY_SUCCEEDED", RUNNER)
+        self.assertIn("HUNYUAN_PREVIOUS_RUN_FAILED_EXIT", RUNNER)
+
     def test_persistent_worker_has_fixed_expiry_cleanup(self):
         cleanup = (ROOT / "scripts/cleanup_expired_vast_worker.py").read_text()
         expiry_workflow = (ROOT / ".github/workflows/neo-vast-worker-expiry.yml").read_text()
