@@ -375,8 +375,8 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
             "; rc=$?; printf \"%s\\n\" \"$rc\" > " + qstatus + "; exit \"$rc\""
         )
         token_file = "/tmp/neo-hf-token-" + instance_id
-        token_export = ("if [ -f " + __import__("shlex").quote(token_file) + " ]; then export HF_TOKEN=\\\"$(cat " +
-            __import__("shlex").quote(token_file) + ")\\\"; rm -f " + __import__("shlex").quote(token_file) + "; fi; ")
+        token_export = ("if [ -f " + __import__("shlex").quote(token_file) + " ]; then export HF_TOKEN=$(cat " +
+            __import__("shlex").quote(token_file) + "); rm -f " + __import__("shlex").quote(token_file) + "; fi; ")
         command = (
             "cd /workspace/neo && chmod +x scripts/run_hunyuan_t2v_16gb.sh && mkdir -p /workspace/neo-data/outputs/hunyuan; "
             + token_export +
@@ -470,7 +470,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
     elif phase == "preflight":
         system += (
             "\\n\\nPREFLIGHT PHASE: This is a live production mission, not a test-only assignment. "
-            "The orchestrator has already rented the selected RTX Ti 16GB worker within the approved budget. "
+            "You selected and rented the approved RTX Ti 16GB worker through the acquisition controller. "
             "Inspect its GPU/CUDA health, existing model assets, process state and logs; research official "
             "HunyuanVideo 1.5 480p T2V requirements and the free English audio stage. "
             "If the English WAV is not already present, call generate_english_voice using the requested dialogue and voice before large model weights are downloaded. "
@@ -552,7 +552,7 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
                         "gpu_health", "gpu_logs", "gpu_generation_status",
                         "gpu_disk_assets", "gpu_run_regression_tests", "gpu_cuda_smoke", "gpu_start_generation"
                     }:
-                        raise RuntimeError("Preflight is read-only on the worker; generation launch belongs to the orchestrator.")
+                        raise RuntimeError("Preflight permits inspection, English voice generation and one initial generation launch through the named controller action.")
                     if phase == "live" and name not in {
                         "gpu_health", "gpu_logs", "gpu_generation_status", "gpu_disk_assets"
                     }:
