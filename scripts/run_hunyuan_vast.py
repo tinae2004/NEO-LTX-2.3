@@ -673,6 +673,41 @@ PY"""
                 continue
             output=poll.stdout or ""
             print(output,flush=True)
+            # DeepSeek supervises the live job periodically using fresh telemetry.
+            if time.monotonic() - last_director_check >= 120:
+                last_director_check = time.monotonic()
+                live_context = {
+                    "objective": "Generate one HunyuanVideo 1.5 480p video on the approved RTX Ti 16GB worker, then mux the free English Piper soundtrack.",
+                    "video_prompt": a.prompt,
+                    "gpu": selected.get("gpu_name") if selected else None,
+                    "instance_id": instance,
+                    "approved_budget_usd": a.budget_usd,
+                    "hourly_cap_usd": a.max_hourly_usd,
+                    "original_deadline_remaining_seconds": max(0, int(deadline-time.monotonic())),
+                    "latest_remote_telemetry": output[-9000:],
+                    "policy": "Same worker and architecture only; preserve model assets and partials; no replacement, destruction, duplicate generation, or increased spend."
+                }
+                director_cmd = [
+                    sys.executable, "scripts/deepseek_agent.py",
+                    "--phase", "live",
+                    "--error", "LIVE_PRODUCTION_MONITOR: inspect the current Hunyuan process and decide whether it is progressing safely.",
+                    "--context", json.dumps(live_context, ensure_ascii=False),
+                    "--mission", "docs/NEO_MISSION.md",
+                    "--ssh-command-json", json.dumps(ssh_base)
+                ]
+                director_env = env.copy()
+                director_env["NEO_DIRECTOR_AUDIT"] = str(out/"neo-director-live-audit.jsonl")
+                try:
+                    director = run(director_cmd, env=director_env, capture_output=True,
+                                   check=False, timeout=min(100, remaining_seconds("DeepSeek live supervision")))
+                    if director.stdout:
+                        print("=== DEEPSEEK LIVE DIRECTOR DECISION ===", flush=True)
+                        print(director.stdout[-10000:], flush=True)
+                    if director.stderr:
+                        print("DEEPSEEK_LIVE_DIRECTOR_STDERR=" + director.stderr[-3000:], flush=True)
+                    print("DEEPSEEK_LIVE_DIRECTOR_EXIT=" + str(director.returncode), flush=True)
+                except Exception as director_error:
+                    print("DEEPSEEK_LIVE_DIRECTOR_CALL_FAILED=" + type(director_error).__name__ + ": " + str(director_error), flush=True)
             match=re.search(r"HUNYUAN_EXIT_CODE=(-?\d+)",output)
             if match:
                 rc=int(match.group(1))
