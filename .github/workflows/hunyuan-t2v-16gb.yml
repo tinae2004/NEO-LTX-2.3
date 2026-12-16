@@ -1,20 +1,5 @@
 name: NEO DeepSeek-Directed Complete Video + English Voice - RTX Ti 16GB
 on:
-  push:
-    branches: [hunyuan-t2v-16gb]
-    paths:
-      - '.github/workflows/hunyuan-t2v-16gb.yml'
-      - 'scripts/run_hunyuan_vast.py'
-      - 'scripts/deepseek_agent.py'
-      - 'scripts/run_hunyuan_t2v_16gb.sh'
-      - 'scripts/hf_download_with_progress.py'
-      - 'scripts/english_voice.py'
-      - 'scripts/finalize_video_audio.py'
-      - 'tests/test_hunyuan_regressions.py'
-      - 'tests/test_english_voice.py'
-      - 'tests/test_finalize_video_audio.py'
-      - 'docs/NEO_MISSION.md'
-      - 'hunyuan-failure-ledger.json'
   workflow_dispatch:
     inputs:
       prompt:
