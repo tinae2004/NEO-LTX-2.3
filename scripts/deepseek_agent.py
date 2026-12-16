@@ -25,6 +25,7 @@ API_URL = "https://api.deepseek.com/chat/completions"
 MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-flash")
 MAX_TURNS = 16
 MAX_TOOL_OUTPUT = 12000
+MAX_RESPONSE_TOKENS = 4096
 
 
 def redact(value: str) -> str:
@@ -526,9 +527,10 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
     director_doc = Path("docs/DEEPSEEK_GPU_DIRECTOR.md")
     director = director_doc.read_text(encoding="utf-8") if director_doc.exists() else ""
     system = (
-        "You are the NEO Director, powered by DeepSeek. Your first responsibility is to understand the full NEO mission. "
-        "You are not a passive error explainer: investigate, research, direct the current worker, verify recovery, and hand off "
-        "the next stage. Use the research tools for broad evidence gathering, retrieve prior NEO Actions run histories, and fetch full sources. Never pretend a tool action "
+        "You are the ONLY AI decision-maker operating NEO production. The GitHub runner is a non-AI execution, security-policy, "
+        "and telemetry relay; it is not another agent and must not make GPU, model, recovery, or production decisions for you. "
+        "Your named tools execute your decisions directly against the exact current Vast worker through its authenticated SSH session. "
+        "You are not a passive error explainer: investigate, research, direct the current worker, verify recovery, and hand off "        "the next stage. Use the research tools for broad evidence gathering, retrieve prior NEO Actions run histories, and fetch full sources. Never pretend a tool action "
         "succeeded unless its result confirms it. Separate facts, hypotheses, and unknowns. Review the full run timeline and "
         "previous attempts before choosing a fix. Avoid repeating failed actions without new evidence. Prefer the same GPU worker; "
         "preserve model weights, partial downloads, checkpoints and logs. The worker actions are operationally powerful but "
@@ -592,10 +594,19 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
     audit_path = Path(os.environ.get("NEO_DIRECTOR_AUDIT", "neo-director-audit.jsonl"))
     actions = 0
     recovery_attempts = 0
+    rental_tool_required = False
     for turn in range(MAX_TURNS):
+        request_tools = TOOLS
+        tool_choice: Any = "auto"
+        if phase == "acquire" and rental_tool_required and not VAST_RENTED:
+            # DeepSeek must finish its own rental decision after a successful
+            # market search; a truncated comparison table is not a handoff.
+            request_tools = [tool for tool in TOOLS
+                if tool.get("function", {}).get("name") == "vast_rent_selected_offer"]
+            tool_choice = {"type": "function", "function": {"name": "vast_rent_selected_offer"}}
         response = session.post(API_URL, json={
-            "model": MODEL, "messages": messages, "tools": TOOLS, "tool_choice": "auto",
-            "temperature": 0.1, "max_tokens": 1800,
+            "model": MODEL, "messages": messages, "tools": request_tools, "tool_choice": tool_choice,
+            "temperature": 0.1, "max_tokens": MAX_RESPONSE_TOKENS,
         }, timeout=90)
         response.raise_for_status()
         choice = response.json()["choices"][0]["message"]
@@ -603,7 +614,15 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
         calls = choice.get("tool_calls") or []
         if not calls:
             final_text = str(choice.get("content") or "").strip()
+            if phase == "acquire" and rental_tool_required and not VAST_RENTED:
+                raise RuntimeError("DeepSeek returned prose instead of completing its required vast_rent_selected_offer tool call; no GPU was rented.")
             if final_text:
+                with audit_path.open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps({
+                        "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "tool": "assistant_final", "arguments": "{}",
+                        "ok": True, "result_summary": redact(final_text)[:3000],
+                    }, ensure_ascii=False) + "\n")
                 return final_text
             if phase == "acquire" and VAST_LAST_SEARCH and int(VAST_LAST_SEARCH.get("eligible_count",0)) == 0:
                 return "NEO_ACQUISITION_HANDOFF: NO_COMPATIBLE_GPU_UNDER_HARD_LIMITS\\n" + json.dumps(VAST_LAST_SEARCH,ensure_ascii=False,indent=2) + "\\nNo GPU was rented. Keep the 16GB RTX Ti architecture and spending limits unchanged; request human approval before changing RAM, disk, reliability, network or price requirements."
@@ -670,6 +689,20 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
             with audit_path.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(audit, ensure_ascii=False) + "\n")
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": json.dumps(payload, ensure_ascii=False)[:MAX_TOOL_OUTPUT]})
+            if name == "vast_search_offers" and payload.get("ok"):
+                result_data = payload.get("result", {})
+                eligible_count = int(result_data.get("eligible_count", 0) or 0)
+                if eligible_count > 0 and AUDIO_READY and not VAST_RENTED:
+                    rental_tool_required = True
+                    messages.append({"role": "user", "content":
+                        f"Your live search returned {eligible_count} offers that passed every hard hardware, price, budget, reliability and availability filter. "
+                        "You remain the sole decision-maker: compare GPU, VRAM, host RAM, disk, reliability, hourly cost, performance and network scores; "
+                        "choose the strongest acceptable offer yourself; and NOW call vast_rent_selected_offer with that exact offer_id. "
+                        "Do not stop after printing a comparison table. The rental tool independently rechecks all hard spending limits and permits only one rental. "
+                        "If the tool rejects an offer, inspect the returned reason and choose another eligible offer if appropriate."
+                    })
+            if name == "vast_rent_selected_offer" and payload.get("ok"):
+                rental_tool_required = False
     return f"Director reached the {MAX_TURNS}-turn tool-call limit after {actions} GPU operations. Review the audit log and resume with the full dossier."
 
 
