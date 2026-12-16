@@ -127,7 +127,9 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertNotIn("gpu_rank", search_block)
         self.assertIn("all_vendors_all_models_16GB_vram_only", search_block)
 
-    def test_gpu_filter_still_enforces_host_quality_and_budget(self):
+    def test_compatibility_filters_use_gb_to_mb_units(self):
+        self.assertIn("15*1024 <= gpu_ram <= 17*1024", RUNNER)
+        self.assertIn('"vram":15*1024 <= gpu_ram <= 17*1024', RUNNER)
         self.assertIn("cpu_ram >= 64*1024", RUNNER)
         self.assertIn("disk_gb >= max(a.disk_gb,300)", RUNNER)
         self.assertIn("reliability >= 0.99", RUNNER)
