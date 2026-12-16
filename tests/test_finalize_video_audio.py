@@ -36,7 +36,7 @@ class FinalizeVideoAudioTests(unittest.TestCase):
 
             self.assertTrue(output.is_file())
             self.assertEqual(result["status"], "verified")
-            self.assertEqual(result["audio_method"], "Shona TTS WAV muxed as AAC; no lip-sync claim")
+            self.assertEqual(result["audio_method"], "Free Piper English TTS WAV muxed as AAC; no lip-sync claim")
             self.assertTrue(output.with_suffix(".validation.json").is_file())
 
     def test_missing_video_is_rejected(self):
