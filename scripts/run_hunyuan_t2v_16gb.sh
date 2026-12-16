@@ -158,8 +158,8 @@ if payload.get("Code") not in (None, 200, "200") and payload.get("Success") is F
 print("MODEL_PREFLIGHT_OK source=ModelScope repo=AI-ModelScope/Glyph-SDXL-v2", flush=True)
 PY
 
-# Only after the base model and VAE are fully downloaded and size-verified
-# do we clone source and prepare the CUDA/runtime dependencies.
+# Only after the source, pinned runtime dependencies, and CUDA smoke test pass
+# do we transfer the large model weights. This avoids wasting bandwidth on an unusable GPU stack.
 echo "[2/7] PREPARING HUNYUAN SOURCE AND GENERATION DEPENDENCIES..."
 if [[ ! -d "$REPO_DIR/.git" ]]; then
   echo "Cloning official Tencent HunyuanVideo-1.5 source..."
