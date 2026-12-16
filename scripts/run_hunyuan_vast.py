@@ -618,7 +618,7 @@ PY"""
             "instance_id": instance,
             "network_preflight": speed_output[-5000:],
             "model": "tencent/HunyuanVideo-1.5 480p T2V",
-            "audio": "Free English Piper TTS is prepared on the GitHub runner before rental and muxed into the final MP4 after video generation.",
+            "audio": "DeepSeek chooses the English dialogue and free Piper voice, generates and verifies the WAV before model downloads, then the workflow muxes it into the final MP4.",
             "policy": "Same RTX Ti 16GB worker only; do not rent/replace/destroy; do not delete or redownload verified assets; respect approved budget and deadline."
         }
         director_cmd = [
@@ -631,6 +631,9 @@ PY"""
         ]
         director_env = env.copy()
         director_env["NEO_DIRECTOR_AUDIT"] = str(out/"neo-director-preflight-audit.jsonl")
+        director_env["NEO_AUDIO_OUTPUT_PATH"] = str(out/"dialogue.wav")
+        director_env["NEO_DEFAULT_DIALOGUE"] = os.environ.get("ENGLISH_DIALOGUE","Hey, my friend! Welcome to Zimbabwe. Today is a beautiful day in the bush.")
+        director_env["NEO_DEFAULT_VOICE"] = os.environ.get("PIPER_VOICE","en_US-lessac-medium")
         print("NEO_DEEPSEEK_PRODUCTION_DIRECTOR_STARTING before_model_download=true live_supervision_enabled=true", flush=True)
         try:
             advisor = run(director_cmd, env=director_env, capture_output=True,
@@ -651,6 +654,9 @@ PY"""
                 encoding="utf-8"
             )
             print(f"NEO_DEEPSEEK_PREFLIGHT_FAILED; orchestrator will continue with bounded Hunyuan run: {type(director_error).__name__}", flush=True)
+
+        if not (out/"dialogue.wav").is_file() or (out/"dialogue.wav").stat().st_size < 44:
+            raise RuntimeError("DeepSeek did not generate and verify the required free English voice track; stopping before model downloads.")
 
         # Detach the GPU workload from the SSH session. If Actions/SSH briefly
         # disconnects, the remote download keeps running and HF partial files
