@@ -374,8 +374,12 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
             "cd /workspace/neo && ./scripts/run_hunyuan_t2v_16gb.sh " + safe_prompt +
             "; rc=$?; printf \"%s\\n\" \"$rc\" > " + qstatus + "; exit \"$rc\""
         )
+        token_file = "/tmp/neo-hf-token-" + instance_id
+        token_export = ("if [ -f " + __import__("shlex").quote(token_file) + " ]; then export HF_TOKEN=\\\"$(cat " +
+            __import__("shlex").quote(token_file) + ")\\\"; rm -f " + __import__("shlex").quote(token_file) + "; fi; ")
         command = (
-            "mkdir -p /workspace/neo-data/outputs/hunyuan; "
+            "cd /workspace/neo && chmod +x scripts/run_hunyuan_t2v_16gb.sh && mkdir -p /workspace/neo-data/outputs/hunyuan; "
+            + token_export +
             "if [ -f " + qstatus + " ]; then echo HUNYUAN_EXISTING_EXIT=$(cat " + qstatus + "); exit 8; fi; "
             "if ! flock -n " + qlock + " -c true; then echo HUNYUAN_ALREADY_RUNNING; exit 9; fi; "
             "rm -f " + qpid + "; nohup bash -lc " + __import__("shlex").quote(wrapper) +
