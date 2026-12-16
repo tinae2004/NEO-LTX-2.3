@@ -74,6 +74,9 @@ jobs:
           bash -n scripts/run_hunyuan_t2v_16gb.sh
           python -m unittest discover -s tests -p 'test_hunyuan_regressions.py' -v
           python -m unittest discover -s tests -p 'test_english_voice.py' -v
+          python scripts/english_voice.py --text "Hello from NEO. This is the free English voice verification." --output /tmp/neo-piper-smoke.wav
+          test -s /tmp/neo-piper-smoke.wav
+          file /tmp/neo-piper-smoke.wav
           python -m unittest discover -s tests -p 'test_finalize_video_audio.py' -v
       - name: Prepare production dossier and verify required credentials
         if: github.event_name == 'workflow_dispatch'
