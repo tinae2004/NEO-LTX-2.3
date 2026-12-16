@@ -281,7 +281,8 @@ def main():
         else:
             run(["ssh-keygen","-q","-t","ed25519","-N","","-f",str(kp)])
             pub = Path(str(kp)+".pub").read_text().strip()
-        run(["vastai","create","ssh-key",pub],env=env)
+        if not existing_state:
+            run(["vastai","create","ssh-key",pub],env=env)
         selected=None; last=None; attempted=set()
         if existing_state:
             instance = int(existing_instance)
