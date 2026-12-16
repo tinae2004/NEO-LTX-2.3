@@ -38,7 +38,7 @@ permissions:
   contents: write
 concurrency:
   group: neo-hunyuan-t2v-16gb
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   generate:
     runs-on: ubuntu-latest
