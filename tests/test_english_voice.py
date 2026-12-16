@@ -17,14 +17,21 @@ class EnglishVoiceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "voice.wav"
             def fake_run(command, **kwargs):
-                output.write_bytes(b"RIFF" + b"\x00" * 80)
+                if "piper.download_voices" in command:
+                    voice_dir = Path(command[command.index("--data-dir") + 1])
+                    (voice_dir / "en_US-lessac-medium.onnx").write_bytes(b"model")
+                    (voice_dir / "en_US-lessac-medium.onnx.json").write_text("{}")
+                else:
+                    output.write_bytes(b"RIFF" + b"\\x00" * 80)
             with patch("scripts.english_voice.shutil.which", return_value="/usr/bin/piper"), patch(
                 "scripts.english_voice.subprocess.run", side_effect=fake_run
             ) as run:
                 result = generate("Hello there.", output)
             self.assertEqual(result, output.resolve())
-            self.assertEqual(run.call_args.args[0][0], "/usr/bin/piper")
-            self.assertIn("en_US-lessac-medium", run.call_args.args[0])
+            self.assertEqual(run.call_count, 2)
+            self.assertIn("piper.download_voices", run.call_args_list[0].args[0])
+            self.assertEqual(run.call_args_list[1].args[0][0], "/usr/bin/piper")
+            self.assertIn("en_US-lessac-medium", run.call_args_list[1].args[0])
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
