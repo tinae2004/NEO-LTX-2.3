@@ -130,7 +130,7 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn('"gpu_family","vram"', RUNNER)
 
     def test_compatibility_filters_use_gb_to_mb_units(self):
-        self.assertNotIn('"RTX 4060 TI" in name', RUNNER)
+        self.assertIn('"RTX 4060 TI" in gpu_name', RUNNER)
         self.assertIn("15*1024 <= gpu_ram <= 17*1024", RUNNER)
         self.assertIn("rejected_by_filter=", RUNNER)
         self.assertIn('"vram":15*1024 <= gpu_ram <= 17*1024', RUNNER)
