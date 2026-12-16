@@ -230,13 +230,22 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
         # Resume only by relaunching the existing script on this same worker.
         # Its model downloader checks for already verified weights and skips them.
         safe_prompt = __import__("shlex").quote(prompt)
+        lock_file = "/tmp/neo-hunyuan-director.lock"
+        pid_file = "/tmp/neo-hunyuan-director.pid"
+        wrapper = (
+            "exec 9>" + __import__("shlex").quote(lock_file) +
+            "; flock -n 9 || { echo DIRECTOR_LOCK_ACQUIRE_FAILED; exit 73; }; "
+            "echo $ > " + __import__("shlex").quote(pid_file) +
+            "; cd /workspace/neo && ./scripts/run_hunyuan_t2v_16gb.sh " + safe_prompt +
+            "; rc=$?; echo \\"$rc\\" > /tmp/neo-hunyuan-director.exit; exit \\"$rc\\""
+        )
         command = (
-            "cd /workspace/neo && mkdir -p /workspace/neo-data/outputs/hunyuan && if pgrep -af '[r]un_hunyuan_t2v_16gb.sh' >/dev/null; then echo GENERATION_ALREADY_RUNNING; exit 4; fi; rm -f /tmp/neo-hunyuan-director.exit && "
-            "nohup bash -lc " + __import__("shlex").quote(
-                "cd /workspace/neo && ./scripts/run_hunyuan_t2v_16gb.sh " + safe_prompt +
-                "; rc=$?; echo \"$rc\" > /tmp/neo-hunyuan-director.exit; exit \"$rc\""
-            ) +
-            " > /tmp/neo-hunyuan-director.log 2>&1 < /dev/null & echo DIRECTOR_RESTART_LAUNCHED"
+            "cd /workspace/neo && mkdir -p /workspace/neo-data/outputs/hunyuan && "
+            "if flock -n " + __import__("shlex").quote(lock_file) + " -c true; then "
+            "rm -f /tmp/neo-hunyuan-director.exit " + __import__("shlex").quote(pid_file) + " && "
+            "nohup bash -lc " + __import__("shlex").quote(wrapper) +
+            " > /tmp/neo-hunyuan-director.log 2>&1 < /dev/null & echo DIRECTOR_RESTART_LAUNCHED; "
+            "else echo GENERATION_ALREADY_RUNNING; exit 4; fi"
         )
         return _remote(ssh, command, 45)
     raise ValueError(f"Unknown GPU action: {name}")
