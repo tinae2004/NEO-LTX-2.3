@@ -568,10 +568,23 @@ PY"""
             director_env["NEO_DIRECTOR_AUDIT"] = str(director_audit)
             left = max(1, int(deadline-time.monotonic()))
             print(f"NEO_DIRECTOR_TAKING_CONTROL instance={instance} remaining_seconds={left}",flush=True)
-            advisor = run(director_cmd, env=director_env, capture_output=True,
-                          check=False, timeout=left)
-            if advisor.stdout: print(advisor.stdout[-18000:],flush=True)
-            if advisor.stderr: print(advisor.stderr[-5000:],file=sys.stderr,flush=True)
+            try:
+                advisor = run(director_cmd, env=director_env, capture_output=True,
+                              check=False, timeout=left)
+                director_text = advisor.stdout or ""
+                if director_text:
+                    print(director_text[-18000:],flush=True)
+                    (out/"neo-director-report.md").write_text(director_text, encoding="utf-8")
+                if advisor.stderr:
+                    print(advisor.stderr[-5000:],file=sys.stderr,flush=True)
+            except Exception as director_error:
+                print(f"NEO_DIRECTOR_CALL_FAILED: {type(director_error).__name__}: {director_error}",file=sys.stderr,flush=True)
+                (out/"neo-director-report.md").write_text(
+                    "Director call failed; original error follows.\\n" + failure,
+                    encoding="utf-8",
+                )
+            if director_audit.exists():
+                shutil.copy2(director_audit, out/"neo-director-audit.jsonl")
         else:
             print("NEO_DIRECTOR_UNAVAILABLE: DEEPSEEK_API_KEY secret is not configured; worker retained until bounded cleanup.",flush=True)
 
