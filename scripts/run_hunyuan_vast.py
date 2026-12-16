@@ -835,6 +835,17 @@ PY"""
         print("PERSISTENT_WORKER_COMPLETED_AND_STATE_CLEARED", flush=True)
     except Exception as exc:
         failure = traceback.format_exc()
+        # No worker exists when acquisition failed before a confirmed rental.
+        # Do not send a worker-recovery mission with instance=None; preserve the market evidence instead.
+        if instance is None and "DeepSeek did not complete a confirmed GPU rental" in str(exc):
+            (out/"neo-director-report.md").write_text(
+                "NO_GPU_RENTED: DeepSeek did not produce a confirmed rental handoff.\\n"
+                "The acquisition audit contains the compatible-offer count and near-miss rejection reasons.\\n"
+                "No worker recovery or replacement rental was attempted.\\n\\n" + failure,
+                encoding="utf-8",
+            )
+            print("NEO_ACQUISITION_STOPPED_WITHOUT_GPU; no worker exists, so worker recovery is skipped.",flush=True)
+            raise
         # Preserve the actual remote child-process log for DeepSeek before teardown.
         if instance is not None and locals().get("ssh_base"):
             try:
