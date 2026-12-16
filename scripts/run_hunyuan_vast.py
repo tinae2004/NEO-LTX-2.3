@@ -515,7 +515,7 @@ PY"""
             for label, value in (("TIMEOUT_STDOUT", exc.stdout), ("TIMEOUT_STDERR", exc.stderr)):
                 if value:
                     if isinstance(value, bytes): value=value.decode("utf-8", errors="replace")
-                    print(f"{label}:\\n{value[-12000:]}", file=sys.stderr, flush=True)
+                    print(f"{label}:\n{value[-12000:]}", file=sys.stderr, flush=True)
         print("NEO_HUNYUAN_FAILURE\n"+failure, file=sys.stderr, flush=True)
         # Keep this exact rented worker alive while the Director inspects and
         # attempts bounded recovery. Never destroy it before diagnosis.
