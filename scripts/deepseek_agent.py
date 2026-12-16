@@ -156,6 +156,7 @@ def research_run_history() -> dict[str, Any]:
 
 VAST_API = "https://console.vast.ai/api/v0"
 VAST_CANDIDATES: dict[str, dict[str, Any]] = {}
+VAST_LAST_SEARCH: dict[str, Any] = {}
 VAST_RENTED = False
 AUDIO_READY = False
 
@@ -239,16 +240,51 @@ def vast_search_offers(args: dict[str, Any]) -> dict[str, Any]:
         "network_down":x.get("inet_down"), "location":x.get("geolocation",x.get("location"))
     } for x in eligible[:30]]
     rtx_ti_finite_rates = [x["rate"] for x in rtx_ti_rates if isinstance(x["rate"], (int,float)) and x["rate"] == x["rate"]]
-    return {"offers_returned":len(offers), "eligible_count":len(eligible),
-            "rejected_counts":rejected, "compatible_offers":visible,
-            "rtx_ti_price_diagnostics":{"candidate_count":len(rtx_ti_rates),
-                "finite_rate_count":len(rtx_ti_finite_rates),
-                "min_rate":min(rtx_ti_finite_rates) if rtx_ti_finite_rates else None,
-                "max_rate":max(rtx_ti_finite_rates) if rtx_ti_finite_rates else None,
-                "first_12_examples":rtx_ti_rates[:12],
-                "budget_formula":"hourly_rate * approved_hours * 1.25 <= total_budget"},
-            "hard_limits":{"hourly_usd":hourly,"total_budget_usd":budget,"hours":hours,
-            "minimum_network_MBps":65,"minimum_disk_gb":disk,"GPU":"verified RTX Ti, 15-17 GiB VRAM, >=64 GiB RAM"}}
+    near_misses = []
+    for offer in offers:
+        name = str(offer.get("gpu_name","")).upper()
+        try:
+            rate = float(offer.get("dph_total") if offer.get("dph_total") not in (None,"") else (offer.get("dph") or 0))
+        except (TypeError,ValueError):
+            rate = float("nan")
+        gpu_ok = "RTX" in name and "TI" in name
+        vram_mb = float(offer.get("gpu_ram",0) or 0)
+        ram_mb = float(offer.get("cpu_ram",0) or 0)
+        disk_gb = float(offer.get("disk_space",0) or 0)
+        reliability = float(offer.get("reliability",offer.get("reliability2",0)) or 0)
+        checks = {
+            "gpu": gpu_ok, "vram": 15*1024 <= vram_mb <= 17*1024,
+            "ram": ram_mb >= 64*1024, "disk": disk_gb >= disk,
+            "reliability": reliability >= 0.99,
+            "price": rate == rate and 0 < rate <= hourly,
+            "budget": rate == rate and rate*hours*1.25 <= budget,
+            "availability": bool(offer.get("verified",offer.get("verification")=="verified")) and bool(offer.get("rentable",True)) and not bool(offer.get("rented",False))
+        }
+        if gpu_ok and checks["vram"] and checks["price"] and not all(checks.values()):
+            near_misses.append({
+                "id":str(offer.get("id","")), "gpu_name":offer.get("gpu_name"),
+                "vram_gib":round(vram_mb/1024,2), "system_ram_gib":round(ram_mb/1024,2),
+                "disk_gb":round(disk_gb,1), "reliability":reliability,
+                "hourly_usd":rate if rate == rate else None,
+                "download_score":offer.get("dlperf"), "network_down":offer.get("inet_down"),
+                "passed": [k for k,v in checks.items() if v],
+                "failed": [k for k,v in checks.items() if not v]
+            })
+    near_misses.sort(key=lambda x:(-len(x["passed"]),-float(x.get("download_score") or 0),-float(x.get("network_down") or 0),float(x.get("hourly_usd") or 999)))
+    global VAST_LAST_SEARCH
+    VAST_LAST_SEARCH = {"offers_returned":len(offers), "eligible_count":len(eligible),
+        "rejected_counts":rejected, "compatible_offers":visible,
+        "near_miss_offers":near_misses[:20],
+        "rtx_ti_price_diagnostics":{"candidate_count":len(rtx_ti_rates),
+            "finite_rate_count":len(rtx_ti_finite_rates),
+            "min_rate":min(rtx_ti_finite_rates) if rtx_ti_finite_rates else None,
+            "max_rate":max(rtx_ti_finite_rates) if rtx_ti_finite_rates else None,
+            "first_12_examples":rtx_ti_rates[:12],
+            "budget_formula":"hourly_rate * approved_hours * 1.25 <= total_budget"},
+        "hard_limits":{"hourly_usd":hourly,"total_budget_usd":budget,"hours":hours,
+            "minimum_network_MBps":65,"minimum_disk_gb":disk,
+            "GPU":"verified RTX Ti, 15-17 GiB VRAM, >=64 GiB RAM"}}
+    return VAST_LAST_SEARCH
 
 def vast_rent_selected_offer(args: dict[str, Any]) -> dict[str, Any]:
     global VAST_RENTED
@@ -566,7 +602,12 @@ def run_director(error: str, context: str, mission_path: str, ssh: list[str] | N
         messages.append(choice)
         calls = choice.get("tool_calls") or []
         if not calls:
-            return str(choice.get("content") or "Director returned no final report.")
+            final_text = str(choice.get("content") or "").strip()
+            if final_text:
+                return final_text
+            if phase == "acquire" and VAST_LAST_SEARCH and int(VAST_LAST_SEARCH.get("eligible_count",0)) == 0:
+                return "NEO_ACQUISITION_HANDOFF: NO_COMPATIBLE_GPU_UNDER_HARD_LIMITS\\n" + json.dumps(VAST_LAST_SEARCH,ensure_ascii=False,indent=2) + "\\nNo GPU was rented. Keep the 16GB RTX Ti architecture and spending limits unchanged; request human approval before changing RAM, disk, reliability, network or price requirements."
+            return "Director returned an empty final response after tool execution. Review the audit log; no unconfirmed rental is permitted."
         for call in calls:
             fn = call.get("function", {})
             name = fn.get("name", "")
