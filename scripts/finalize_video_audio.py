@@ -52,7 +52,7 @@ def mux(video: Path, audio: Path, output: Path) -> dict:
         "output_bytes": output.stat().st_size,
         "input_video_probe": before,
         "final_probe": after,
-        "audio_method": "Shona TTS WAV muxed as AAC; no lip-sync claim",
+        "audio_method": "Free Piper English TTS WAV muxed as AAC; no lip-sync claim",
     }
     output.with_suffix(".validation.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
