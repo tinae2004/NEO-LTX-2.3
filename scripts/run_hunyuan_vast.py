@@ -646,38 +646,13 @@ PY"""
         if director_state.returncode:
             raise RuntimeError("DeepSeek did not start or complete the Hunyuan generation stage; refusing orchestrator fallback.")
 
-        # Detach the GPU workload from the SSH session. If Actions/SSH briefly
-        # disconnects, the remote download keeps running and HF partial files
-        # remain resumable on this instance's local disk.
-        script = "cd /workspace/neo && chmod +x scripts/run_hunyuan_t2v_16gb.sh && " + "./scripts/run_hunyuan_t2v_16gb.sh " + shlex.quote(a.prompt)
+        # DeepSeek already owns the detached generation process. The runner
+        # only monitors its shared PID, lock, log and exit-status contract.
         status_file = f"/tmp/neo-hunyuan-generation-{instance}.exit"
         pid_file = f"/tmp/neo-hunyuan-generation-{instance}.pid"
         lock_file = f"/tmp/neo-hunyuan-generation-{instance}.lock"
         log_file = "/tmp/neo-hunyuan-generation.log"
-        # Avoid command-line substring scans: the remote bash command itself contains
-        # the script name and can be mistaken for an already-running job.
-        # flock is held by the detached wrapper for its entire lifetime.
-        wrapper = (
-            'exec 9>'+shlex.quote(lock_file)+'; flock -n 9 || { echo HUNYUAN_LOCK_ACQUIRE_FAILED; exit 73; }; '
-            'printf "%s\\n" "$BASHPID" > '+shlex.quote(pid_file)+'; '+script+
-            '; rc=$?; printf "%s\\n" "$rc" > '+shlex.quote(status_file)+'; exit "$rc"'
-        )
-        launch = (
-            ('if [ -f '+shlex.quote(hf_token_file)+' ]; then export HF_TOKEN="$(cat '+shlex.quote(hf_token_file)+')"; rm -f '+shlex.quote(hf_token_file)+'; fi; ' if hf_token else '') +
-            'if [ -f '+shlex.quote(status_file)+' ]; then old_rc=$(cat '+shlex.quote(status_file)+'); '
-            'if [ "$old_rc" = "0" ]; then echo HUNYUAN_PREVIOUS_RUN_ALREADY_SUCCEEDED; '
-            'else echo HUNYUAN_PREVIOUS_RUN_FAILED_EXIT=$old_rc; exit 7; fi; '
-            'elif flock -n '+shlex.quote(lock_file)+' -c true; then rm -f '+shlex.quote(pid_file)+'; '
-            'nohup bash -lc '+shlex.quote(wrapper)+
-            ' > '+shlex.quote(log_file)+' 2>&1 < /dev/null & echo $! > '+shlex.quote(pid_file)+'; '
-            'echo HUNYUAN_DETACHED_PID=$(cat '+shlex.quote(pid_file)+'); '
-            'else echo HUNYUAN_EXISTING_PROCESS_ALREADY_RUNNING; fi'
-        )
-        launched=run(ssh_base+["bash -lc "+shlex.quote(launch)],env=env,capture_output=True,
-                     timeout=min(45,remaining_seconds("detached GPU job launch")),check=False)
-        if launched.returncode:
-            raise RuntimeError("Could not start detached Hunyuan job: "+(launched.stderr or launched.stdout or "")[-1000:])
-        print((launched.stdout or "").strip(),flush=True)
+        print("NEO_RUNNER_MONITOR_ONLY=true; generation launched by DeepSeek Director.",flush=True)
         remaining=remaining_seconds("remote dependency installation, model downloads and video generation")
         print(f"STARTING_HUNYUAN_GENERATION_WITH_RECONNECTABLE_LOG_POLLING remaining_seconds={remaining:.1f}",flush=True)
         # A status-file check alone is not proof that the child process exists.
