@@ -96,6 +96,18 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("SSH_RECONNECT_PENDING", RUNNER)
         self.assertIn("without restarting model download", RUNNER)
 
+    def test_remote_monitor_checks_real_process_and_detects_missing_pid(self):
+        self.assertIn("HUNYUAN_PROCESS_STATE=alive", RUNNER)
+        self.assertIn("HUNYUAN_PROCESS_STATE=dead", RUNNER)
+        self.assertIn("kill -0", RUNNER)
+        self.assertIn("HUNYUAN_PROCESS_EXITED_WITHOUT_STATUS", RUNNER)
+
+    def test_remote_monitor_fails_on_sustained_no_progress(self):
+        self.assertIn("no_progress_limit_seconds = 300", RUNNER)
+        self.assertIn("HUNYUAN_LOG_META", RUNNER)
+        self.assertIn("HUNYUAN_NO_PROGRESS", RUNNER)
+        self.assertIn("gpu_active=(gpu_util>1.0 or memory_used>256.0)", RUNNER)
+
     def test_huggingface_download_reuses_partial_files(self):
         self.assertIn("Range", DOWNLOADER)
         self.assertIn(".incomplete", DOWNLOADER)
