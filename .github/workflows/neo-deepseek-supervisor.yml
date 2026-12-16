@@ -121,7 +121,7 @@ jobs:
                   "whether setup/tests/provisioning/generation ran, and whether any GPU spend could have occurred. "
                   "Use the logs and step conclusions as evidence; do not invent missing evidence. "
                   "Give the smallest safe code/workflow fix, exact files and tests required, and a next-step handoff. "
-                  "Do NOT execute commands, modify files, rent/destroy/restart GPUs, change budgets, or claim fixes were applied. "
+                  "This supervisor is read-only: do not claim to commit, edit, deploy, or execute a proposed patch. Produce a minimal unified diff, regression tests, and verification plan. Do not rent, destroy, replace, or restart GPUs, download weights, or change budgets. "
                   "Never request or reveal secrets. Preserve Hunyuan 16GB architecture and the existing spending guardrails.\n\n"
                   "=== RUN METADATA ===\n" + json.dumps({
                       "run_id": run_id, "run_number": run_data.get("run_number"),
