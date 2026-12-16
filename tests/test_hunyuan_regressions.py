@@ -103,7 +103,7 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("HUNYUAN_PROCESS_EXITED_WITHOUT_STATUS", RUNNER)
 
     def test_failed_stalled_worker_is_not_retained_for_idle_billing(self):
-        self.assertIn("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; destroying the failed worker now", RUNNER)
+        self.assertIn("NEO_DIRECTOR_RECOVERY_NOT_COMPLETED; archiving run evidence and destroying the failed worker", RUNNER)
         self.assertIn("preserve_instance = False", RUNNER)
 
     def test_remote_monitor_fails_on_sustained_no_progress(self):
@@ -131,17 +131,16 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn('"rentable":{"eq":True}', search_block)
         self.assertIn('"verified":{"eq":True}', search_block)
         self.assertNotIn('"gpu_name":', search_block)
-        self.assertIn("gpu_class=all_vendors_all_models_16GB_vram_only", search_block)
+        self.assertIn("gpu_class=verified_RTX_Ti_16GB_only", search_block)
 
-    def test_gpu_market_filter_accepts_all_models_with_16gb_vram(self):
+    def test_gpu_market_filter_accepts_only_verified_rtx_ti_cards_with_16gb_vram(self):
         search_block = RUNNER.split("    def find_candidates():", 1)[1].split("    worker_state_record", 1)[0]
         self.assertIn('"limit":1000', search_block)
-        self.assertIn('"gpu_ram":', search_block) if '"gpu_ram":' in search_block else None
         self.assertIn('"vram":15*1024 <= gpu_ram <= 17*1024', search_block)
-        self.assertNotIn("supported_models=", search_block)
-        self.assertNotIn("is_supported_rtx", search_block)
-        self.assertNotIn("gpu_rank", search_block)
-        self.assertIn("all_vendors_all_models_16GB_vram_only", search_block)
+        self.assertIn('"gpu_family":("RTX" in gpu_name and "TI" in gpu_name)', search_block)
+        self.assertIn("verified_RTX_Ti_16GB_only", search_block)
+        self.assertIn("dlperf", search_block)
+        self.assertIn("inet_down", search_block)
 
     def test_compatibility_filters_use_gb_to_mb_units(self):
         self.assertIn("15*1024 <= gpu_ram <= 17*1024", RUNNER)
