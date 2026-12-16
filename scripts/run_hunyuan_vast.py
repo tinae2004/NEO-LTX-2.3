@@ -361,36 +361,6 @@ def main():
             print("GPU_RENTAL_DECISION_OWNER=DeepSeek Director",flush=True)
         else:
             raise RuntimeError("No existing worker and no confirmed DeepSeek rental decision; refusing orchestrator fallback.")
-        if False:
-            # Legacy market rental loop intentionally disabled: DeepSeek owns rental.
-            for refresh_round in range(5):
-                if refresh_round:
-                    print(f"REFRESHING_VAST_OFFERS round={refresh_round+1}/5",flush=True)
-                    candidates=find_candidates()
-                if not candidates:
-                    break
-                for _,__,offer in candidates:
-                    offer_id=str(offer.get("id",""))
-                    if not offer_id or offer_id in attempted:
-                        continue
-                    attempted.add(offer_id)
-                    try:
-                        resp=api("PUT",f"/asks/{int(offer_id)}/",{
-                            "image":"pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime","label":"NEO-Hunyuan-T2V-16GB-RTX",
-                            "disk":a.disk_gb,"runtype":"ssh_direct","cancel_unavail":True})
-                        instance=resp.get("new_contract")
-                        if instance is None: raise RuntimeError(f"Rental response missing instance id: {resp}")
-                        selected=offer
-                        break
-                    except Exception as e:
-                        last=e; print(f"Offer {offer_id} failed: {e}",flush=True)
-                        message=str(e).lower()
-                        if "no_such_ask" not in message and "not available" not in message:
-                            raise
-                if instance is not None:
-                    break
-            if instance is None:
-                raise RuntimeError(f"No current offer could be rented after refreshing Vast offers. Last error: {last}")
         if persistent_mode and not existing_state:
             expires_at = time.time() + a.max_hours * 3600
             write_worker_state({
