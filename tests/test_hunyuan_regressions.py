@@ -44,6 +44,20 @@ class HunyuanRegressionTests(unittest.TestCase):
         self.assertIn("if is_blacklisted(o):", RUNNER)
         self.assertIn("blacklist_path.write_text", RUNNER)
 
+    def test_ssh_boot_retries_until_approved_rental_deadline_with_extended_backoff(self):
+        self.assertIn("ready_deadline=deadline", RUNNER)
+        self.assertIn("ssh_retry_delays=(60,120,300,600)", RUNNER)
+        self.assertIn("SSH_ENDPOINT_DISCOVERY_REFRESH", RUNNER)
+        self.assertIn("same worker retained", RUNNER)
+        self.assertIn("no replacement GPU was rented", RUNNER)
+
+    def test_ssh_reconnect_uses_extended_backoff_and_refreshes_provider_state(self):
+        self.assertIn("reconnect_delays=(60,120,300,600)", RUNNER)
+        self.assertIn("current=get_instance()", RUNNER)
+        self.assertIn("SSH_RECONNECT_PENDING; same worker retained", RUNNER)
+        self.assertIn("no new download or generation launch", RUNNER)
+        self.assertIn("Same worker entered terminal provider state during SSH reconnect", RUNNER)
+
     def test_ssh_endpoint_fallback_remains_enabled(self):
         self.assertIn('source="instance_api" if index==0', RUNNER)
         self.assertIn('else "vastai_ssh_url"', RUNNER)
