@@ -191,7 +191,7 @@ def execute_gpu_action(name: str, args: dict[str, Any], ssh: list[str]) -> str:
         # Its model downloader checks for already verified weights and skips them.
         safe_prompt = __import__("shlex").quote(prompt)
         command = (
-            "cd /workspace/neo && mkdir -p /workspace/neo-data/outputs/hunyuan && "
+            "cd /workspace/neo && mkdir -p /workspace/neo-data/outputs/hunyuan && rm -f /tmp/neo-hunyuan-director.exit && "
             "nohup bash -lc " + __import__("shlex").quote(
                 "cd /workspace/neo && ./scripts/run_hunyuan_t2v_16gb.sh " + safe_prompt +
                 "; rc=$?; echo \"$rc\" > /tmp/neo-hunyuan-director.exit; exit \"$rc\""
