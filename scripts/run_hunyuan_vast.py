@@ -572,7 +572,11 @@ PY"""
         print((launched.stdout or "").strip(),flush=True)
         remaining=remaining_seconds("remote dependency installation, model downloads and video generation")
         print(f"STARTING_HUNYUAN_GENERATION_WITH_RECONNECTABLE_LOG_POLLING remaining_seconds={remaining:.1f}",flush=True)
-        last_tail=""
+        # A status-file check alone is not proof that the child process exists.
+        # Track the detached wrapper PID, remote log metadata and actual GPU activity.
+        last_remote_log_meta = None
+        last_activity_monotonic = time.monotonic()
+        no_progress_limit_seconds = 300
         while True:
             remaining=remaining_seconds("remote dependency installation, model downloads and video generation")
             log_vast_balance("generation_monitor")
@@ -585,7 +589,12 @@ PY"""
                 'echo "[GPU_TELEMETRY]"; nvidia-smi --query-gpu=name,utilization.gpu,utilization.memory,memory.used,memory.total,temperature.gpu,power.draw --format=csv,noheader 2>&1; '
                 'echo "[MODEL_DOWNLOAD_TELEMETRY]"; du -sb /workspace/neo-data/models/hunyuanvideo15/ckpts 2>/dev/null || true; df -h /workspace/neo-data 2>/dev/null | tail -n 1; '
                 'echo "[REMOTE_LOG_TAIL]"; tail -n 35 '+shlex.quote(log_file)+' 2>/dev/null || true; '
-                'if [ -f '+shlex.quote(status_file)+' ]; then echo HUNYUAN_EXIT_CODE=$(cat '+shlex.quote(status_file)+'); else echo HUNYUAN_STILL_RUNNING; fi'
+                'if [ -f '+shlex.quote(status_file)+' ]; then echo HUNYUAN_EXIT_CODE=$(cat '+shlex.quote(status_file)+'); '
+                'elif [ -s '+shlex.quote(pid_file)+' ] && kill -0 "$(cat '+shlex.quote(pid_file)+')" 2>/dev/null; then '
+                'echo HUNYUAN_PROCESS_STATE=alive; ps -p "$(cat '+shlex.quote(pid_file)+')" -o pid=,stat=,etime=,args= 2>/dev/null || true; '
+                'else echo HUNYUAN_PROCESS_STATE=dead; fi; '
+                'if [ -f '+shlex.quote(log_file)+' ]; then echo HUNYUAN_LOG_META=$(stat -c "%Y:%s" '+shlex.quote(log_file)+' 2>/dev/null || echo unavailable); '
+                'else echo HUNYUAN_LOG_META=missing; fi'
             )
             poll=run(list(ssh_base)+["bash -lc "+shlex.quote(poll_cmd)],env=env,capture_output=True,
                      timeout=min(45,remaining),check=False)
@@ -600,11 +609,43 @@ PY"""
                 continue
             output=poll.stdout or ""
             print(output,flush=True)
-            match=re.search(r"HUNYUAN_EXIT_CODE=(-?\d+)",output)
+            match=re.search(r"HUNYUAN_EXIT_CODE=(-?\\d+)",output)
             if match:
                 rc=int(match.group(1))
                 if rc: raise RuntimeError(f"Hunyuan generation exited with code {rc}")
                 break
+
+            process_state=re.search(r"HUNYUAN_PROCESS_STATE=(alive|dead)",output)
+            if process_state and process_state.group(1)=="dead":
+                raise RuntimeError("HUNYUAN_PROCESS_EXITED_WITHOUT_STATUS: detached process is absent and no exit-status file was written; refusing to report STILL_RUNNING.")
+            log_meta=re.search(r"HUNYUAN_LOG_META=([^\\s]+)",output)
+            if log_meta:
+                current_meta=log_meta.group(1)
+                if current_meta!=last_remote_log_meta:
+                    last_remote_log_meta=current_meta
+                    last_activity_monotonic=time.monotonic()
+            gpu_line=re.search(r"\\[GPU_TELEMETRY\\]\\s*\\n([^\\n]+)",output)
+            gpu_active=False
+            if gpu_line:
+                fields=[part.strip() for part in gpu_line.group(1).split(",")]
+                try:
+                    gpu_util=float(fields[1].replace("%","").strip())
+                    memory_used=float(fields[3].split()[0])
+                    gpu_active=(gpu_util>1.0 or memory_used>256.0)
+                except (IndexError,ValueError):
+                    pass
+            if gpu_active:
+                last_activity_monotonic=time.monotonic()
+            idle_seconds=time.monotonic()-last_activity_monotonic
+            if idle_seconds>no_progress_limit_seconds:
+                raise TimeoutError(
+                    f"HUNYUAN_NO_PROGRESS: detached PID is alive but log metadata and GPU activity "
+                    f"have not changed for {idle_seconds:.0f}s (limit={no_progress_limit_seconds}s). "
+                    "Stopping monitor and handing the exact remote log tail to failure diagnosis."
+                )
+            print(f"HUNYUAN_HEALTH_CHECK process={process_state.group(1) if process_state else 'unknown'} "
+                  f"log_meta={last_remote_log_meta or 'unknown'} gpu_active={gpu_active} "
+                  f"seconds_without_progress={idle_seconds:.0f}/{no_progress_limit_seconds}",flush=True)
             time.sleep(min(20,remaining_seconds("remote job polling")))
         found=run(ssh_base+["bash -lc "+shlex.quote("find /workspace/neo-data/outputs/hunyuan -maxdepth 1 -type f -name '*.mp4' -print -quit")],env=env,capture_output=True,timeout=remaining_seconds("generated video lookup")).stdout.strip()
         if not found: raise RuntimeError("Generation completed but no MP4 was found.")
