@@ -216,7 +216,7 @@ def main():
             checks={
                 "gpu_family":("RTX" in gpu_name and "TI" in gpu_name),
                 "vram":15*1024 <= gpu_ram <= 17*1024,
-                "system_ram":cpu_ram >= 64*1024,
+                "system_ram":cpu_ram >= 32*1024,
                 "disk":disk_gb >= max(a.disk_gb,300),
                 "reliability":reliability >= 0.99,
                 "price":0 < rate <= a.max_hourly_usd,
@@ -322,7 +322,7 @@ def main():
                 "audio_output_path":str(out/"dialogue.wav"),
                 "hard_limits":{"max_hourly_usd":a.max_hourly_usd,"total_budget_usd":a.budget_usd,
                     "max_hours":a.max_hours,"minimum_vram_gib":15,"maximum_vram_gib":17,
-                    "minimum_system_ram_gib":64,"minimum_disk_gb":max(a.disk_gb,300),
+                    "minimum_system_ram_gib":32,"minimum_disk_gb":max(a.disk_gb,300),
                     "minimum_measured_network_MBps":65},
                 "instruction":"Research and compare compatible offers. You own the selection. Rent exactly one using your Vast tools only after selecting it. Do not change architecture or spending limits."
             }
