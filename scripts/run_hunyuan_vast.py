@@ -590,7 +590,7 @@ PY"""
                 'echo "[MODEL_DOWNLOAD_TELEMETRY]"; du -sb /workspace/neo-data/models/hunyuanvideo15/ckpts 2>/dev/null || true; df -h /workspace/neo-data 2>/dev/null | tail -n 1; '
                 'echo "[REMOTE_LOG_TAIL]"; tail -n 35 '+shlex.quote(log_file)+' 2>/dev/null || true; '
                 'if [ -f '+shlex.quote(status_file)+' ]; then echo HUNYUAN_EXIT_CODE=$(cat '+shlex.quote(status_file)+'); '
-                'elif [ -s '+shlex.quote(pid_file)+' ] && kill -0 "$(cat '+shlex.quote(pid_file)+')" 2>/dev/null; then '
+                'elif [ -s '+shlex.quote(pid_file)+' ] && kill -0 "$(cat '+shlex.quote(pid_file)+')" 2>/dev/null && ps -p "$(cat '+shlex.quote(pid_file)+')" -o stat= 2>/dev/null | grep -qv "^Z"; then '
                 'echo HUNYUAN_PROCESS_STATE=alive; ps -p "$(cat '+shlex.quote(pid_file)+')" -o pid=,stat=,etime=,args= 2>/dev/null || true; '
                 'else echo HUNYUAN_PROCESS_STATE=dead; fi; '
                 'if [ -f '+shlex.quote(log_file)+' ]; then echo HUNYUAN_LOG_META=$(stat -c "%Y:%s" '+shlex.quote(log_file)+' 2>/dev/null || echo unavailable); '
@@ -609,7 +609,7 @@ PY"""
                 continue
             output=poll.stdout or ""
             print(output,flush=True)
-            match=re.search(r"HUNYUAN_EXIT_CODE=(-?\\d+)",output)
+            match=re.search(r"HUNYUAN_EXIT_CODE=(-?\d+)",output)
             if match:
                 rc=int(match.group(1))
                 if rc: raise RuntimeError(f"Hunyuan generation exited with code {rc}")
@@ -618,13 +618,13 @@ PY"""
             process_state=re.search(r"HUNYUAN_PROCESS_STATE=(alive|dead)",output)
             if process_state and process_state.group(1)=="dead":
                 raise RuntimeError("HUNYUAN_PROCESS_EXITED_WITHOUT_STATUS: detached process is absent and no exit-status file was written; refusing to report STILL_RUNNING.")
-            log_meta=re.search(r"HUNYUAN_LOG_META=([^\\s]+)",output)
+            log_meta=re.search(r"HUNYUAN_LOG_META=([^\s]+)",output)
             if log_meta:
                 current_meta=log_meta.group(1)
                 if current_meta!=last_remote_log_meta:
                     last_remote_log_meta=current_meta
                     last_activity_monotonic=time.monotonic()
-            gpu_line=re.search(r"\\[GPU_TELEMETRY\\]\\s*\\n([^\\n]+)",output)
+            gpu_line=re.search(r"\[GPU_TELEMETRY\]\s*\n([^\n]+)",output)
             gpu_active=False
             if gpu_line:
                 fields=[part.strip() for part in gpu_line.group(1).split(",")]
