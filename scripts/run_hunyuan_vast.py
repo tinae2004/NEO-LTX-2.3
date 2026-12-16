@@ -279,6 +279,8 @@ def main():
     temp=Path(tempfile.mkdtemp(prefix="neo-hunyuan-")); instance=None; agent=False
     preserve_instance = False
     recovered_success = False
+    # Keep failure reporting safe when DeepSeek correctly declines every offer.
+    selected = None
     try:
         env=os.environ.copy()
         ag=run(["ssh-agent","-s"],capture_output=True)
