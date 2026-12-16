@@ -27,9 +27,9 @@ The platform's operating principles are:
 
 Current working branch: `hunyuan-t2v-16gb`
 Current workflow: `.github/workflows/hunyuan-t2v-16gb.yml`
-Current implementation: HunyuanVideo 1.5 480p T2V on a verified RTX Ti GPU with 15–17 GiB VRAM, followed by Shona TTS audio assembly into a final MP4.
+Current implementation: HunyuanVideo 1.5 480p T2V on a verified RTX Ti GPU with 15–17 GiB VRAM, followed by free offline Piper English TTS audio assembly into a final MP4.
 
-The production workflow must deliver a playable MP4 containing both a verified video stream and a verified Shona audio stream. Shona Studio TTS is prepared before GPU rental so missing credentials or provider errors do not waste GPU time. The WAV is muxed into the generated Hunyuan MP4 and the final streams are checked with ffprobe. This is an audio soundtrack/mux stage, not proof of animal or human lip-sync. MuseTalk remains a separate optional face-animation route and must not be claimed as working for baboon/animal faces without evidence.
+The production workflow prepares a free English WAV using Piper TTS on the GitHub runner before GPU rental, then muxes it into the generated Hunyuan MP4 and verifies both streams with ffprobe. No paid TTS credential is required. Lip-sync is a separate stage: MuseTalk is trained on human talking-face data and must not be claimed as working on baboon/animal faces without direct evidence. For animal characters, report soundtrack-only unless a verified animal-compatible method succeeds.
 
 The GPU marketplace filter is strict: verified RTX Ti models only, 15–17 GiB VRAM, at least 64 GiB system RAM, at least 300 GB disk, at least 99% reliability, and a measured download rate of at least 65 MB/s. Rank qualifying offers by live performance before price. Never fall back to a non-Ti GPU.
 
@@ -45,7 +45,7 @@ The immediate engineering objective is to make one approved GPU worker persisten
 9. Reconnect to the same worker on a later dispatch, and never launch a duplicate generation if the detached process is already running or has already succeeded.
 10. Diagnose and recover on the same worker whenever technically sensible; verify existing model assets before any download stage.
 11. Transfer the finished output and report actual provider cost/balance telemetry.
-12. Assemble the Shona WAV into the final MP4, verify both streams, and archive the raw video, WAV, final MP4, model manifest, remote logs, DeepSeek report/audit, run manifest, and ordered stage history.
+12. Assemble the free English Piper WAV into the final MP4, verify both streams, and archive the raw video, WAV, final MP4, model manifest, remote logs, DeepSeek report/audit, run manifest, and ordered stage history.
 13. Destroy the instance after success, explicit operator instruction, or the original fixed expiry. A scheduled cleanup workflow checks expiry every five minutes and verifies termination before clearing state.
 
 A genuinely unusable host (for example, measured network below the strict configured threshold) should be retained for diagnosis and paused for an operator decision; do not silently rent another host or destroy the current one.
