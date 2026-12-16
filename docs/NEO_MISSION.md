@@ -63,7 +63,7 @@ A genuinely unusable host (for example, measured network below the strict config
 
 ## 5. DeepSeek Director role
 
-DeepSeek is the Director of GPU Operations and Recovery. It must receive this mission brief and a complete per-run dossier before deciding what to do.
+DeepSeek is the ONLY AI Director of GPU Operations and Recovery. It must receive this mission brief and a complete per-run dossier before deciding what to do. The runner is a non-AI SSH/API execution and telemetry relay only; no second AI agent may sit between DeepSeek and the GPU or independently choose operational steps.
 
 The per-run dossier should include:
 - current objective and requested output;
@@ -82,7 +82,7 @@ DeepSeek should:
 2. Inspect all available evidence before diagnosing.
 3. Search broadly when needed: official documentation, model cards, release notes, upstream source, GitHub issues/PRs, and relevant technical discussions. Fetch full pages/results where possible; distinguish verified facts, conflicting reports, and hypotheses.
 4. Produce a minimal, reversible recovery plan with expected side effects and a verification test.
-5. Execute operational recovery through the authenticated worker controller, observe the result, and update the run dossier.
+5. Execute its chosen operational recovery directly against the authenticated worker through the thin SSH bridge, observe the result, and update the run dossier. The bridge must not reason, choose actions, or substitute another agent.
 6. Repeat with a different evidence-based approach when the first attempt fails, without repeating known-failed commands blindly.
 7. Hand successful work to the next named stage/agent, verify that stage's result, and continue until delivery.
 8. Escalate with complete evidence and a precise decision request when it cannot safely proceed.
@@ -99,7 +99,7 @@ The controller must still enforce hard boundaries independent of the model:
 - no GPU rental replacement, contract destruction, credential changes, firewall changes, or security-policy changes without operator approval;
 - all actions time-limited, logged, attributable to a job, and checked against resource/deadline limits.
 
-This is not a restriction on DeepSeek's intelligence or research. It is protection against prompt injection, mistaken commands, compromised dependencies, and irreversible damage. The model proposes intent; the controller validates the operation and its blast radius.
+This is not a restriction on DeepSeek's intelligence or research. It is protection against prompt injection, mistaken commands, compromised dependencies, and irreversible damage. DeepSeek chooses the operation; the non-AI bridge only validates the operation and its blast radius.
 
 ## 7. Agent handoff contract
 
@@ -138,7 +138,7 @@ The broader product target is affordable, photorealistic short social videos and
 ### Non-negotiable architecture and GPU selection
 - Keep this branch on the existing HunyuanVideo 1.5 T2V 16GB architecture. Do not replace it with LTX, a 24GB/48GB design, the earlier 1.5B experiment, or a different pipeline.
 - Search the available Vast market broadly and dynamically. Do not hardcode one GPU model; filter offers by the required VRAM class and measured system requirements.
-- Keep the existing compatibility contract: 15–17 GiB VRAM, at least 64 GB system RAM, at least 300 GB disk, reliability at least 99%, and the configured price/runtime/budget limits.
+- Keep the existing compatibility contract: 15–17 GiB VRAM, at least 32 GB system RAM, at least 300 GB disk, reliability at least 99%, and the configured price/runtime/budget limits.
 - Test real network throughput before any large model download. The strict minimum is 65 MB/s. A failed or inconclusive test must not trigger weight downloads.
 - No GPU rental, replacement, destruction, or paid retry without explicit operator approval. A workflow dispatch that provisions a GPU is a paid action; default to CPU-only diagnosis and regression tests first.
 
@@ -165,7 +165,7 @@ For an explicitly approved production workflow dispatch, DeepSeek is the product
 - After boot, source transfer, credentials transfer and the measured 65 MB/s network admission test, DeepSeek inspects the worker and launches the initial Hunyuan stage through the named GPU action. The runner only verifies the handoff and monitors the same PID, lock, log and exit-status files; it must not launch a duplicate.
 - On a persistent-worker reconnect, DeepSeek generates the new run's English WAV during preflight and decides whether to continue, start or recover the existing same-worker generation.
 - DeepSeek may research upstream model and audio/lip-sync options and choose safe implementation steps, but it must not claim baboon/animal lip-sync unless a compatible method is actually run and audiovisually verified. A muxed English soundtrack is not lip-sync.
-- The controller, not the model, enforces the approved hourly/total/runtime caps, 16GB architecture, one-rental limit, no secret access, no destructive storage operations, and no GPU replacement/destruction. These are hard financial and security boundaries, not technical decisions delegated to the runner.
+- A non-AI policy bridge, not another agent, enforces the approved hourly/total/runtime caps, 16GB architecture, one-rental limit, no secret access, no destructive storage operations, and no GPU replacement/destruction. DeepSeek remains the sole AI decision-maker within those hard financial and security boundaries.
 
 ### Required DeepSeek work order
 1. Read this full mission, `docs/DEEPSEEK_GPU_DIRECTOR.md`, the full failure ledger, the exact failed workflow logs, the exact failed commit's runner, remote generation script, downloader, and regression tests.
