@@ -251,13 +251,13 @@ class HunyuanRegressionTests(unittest.TestCase):
     def test_generation_launcher_uses_a_real_process_lock_not_self_matching_pgrep(self):
         agent = (ROOT / "scripts/deepseek_agent.py").read_text()
         self.assertIn("neo-hunyuan-generation-{instance}.lock", RUNNER)
-        self.assertIn("neo-hunyuan-generation-{instance}.lock", RUNNER)
+        self.assertIn("gpu_start_generation", agent)
         self.assertIn("flock -n", agent)
         self.assertIn("HUNYUAN_DIRECTOR_GENERATION_STARTED", agent)
         self.assertNotIn("nohup bash -lc", RUNNER)
         self.assertNotIn("pgrep -af", RUNNER)
         self.assertNotIn("pgrep -af", agent)
-        self.assertIn("HUNYUAN_LOCK_ACQUIRE_FAILED", RUNNER)
+        self.assertIn("HUNYUAN_LOCK_ACQUIRE_FAILED", agent)
         self.assertIn("DIRECTOR_LOCK_ACQUIRE_FAILED", agent)
 
     def test_persistent_worker_has_fixed_expiry_cleanup(self):
