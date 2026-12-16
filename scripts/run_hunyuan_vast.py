@@ -59,7 +59,7 @@ def main():
         gh.headers.update({"Authorization": f"Bearer {gh_token}", "Accept": "application/vnd.github+json",
                            "X-GitHub-Api-Version": "2022-11-28"})
     def read_worker_state():
-        if not (persistent_mode and state_repo and gh_token):
+        if not (state_repo and gh_token):
             return None
         response = gh.get(state_url, params={"ref": state_branch}, timeout=25)
         if response.status_code == 404:
@@ -79,7 +79,7 @@ def main():
         if current.status_code not in (200, 404):
             raise RuntimeError(f"Persistent worker state lookup failed: HTTP {current.status_code}")
         body = {"message": "Persist NEO Vast worker identity", "branch": state_branch,
-                "content": base64.b64encode((json.dumps(data, indent=2) + "\\n").encode()).decode()}
+                "content": base64.b64encode((json.dumps(data, indent=2) + "\n").encode()).decode()}
         if sha:
             body["sha"] = sha
         saved = gh.put(state_url, json=body, timeout=25)
@@ -236,9 +236,11 @@ def main():
             flush=True
         )
         return found
-    worker_state_record = read_worker_state() if persistent_mode else None
+    worker_state_record = read_worker_state() if (state_repo and gh_token) else None
     existing_state = worker_state_record[0] if worker_state_record else None
     existing_instance = str(existing_state.get("instance_id")) if existing_state else ""
+    if existing_state and not persistent_mode:
+        raise SystemExit("PERSISTENT_WORKER_KEY_MISSING: add repository secret NEO_GPU_SSH_PRIVATE_KEY before reconnecting; existing worker state is retained and no replacement GPU will be rented.")
     existing_expiry = float(existing_state.get("expires_at_epoch", 0) or 0) if existing_state else 0
     if existing_state and existing_expiry <= time.time():
         print(f"PERSISTED_WORKER_EXPIRED instance={existing_instance}; refusing reuse past its original approved expiry.", flush=True)
